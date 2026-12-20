@@ -7,12 +7,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from ingest_and_merge.utils import (
+from ingest_and_merge.normalization import (
     PAGE_FIELDS,
     _iso_date,
     _iso_datetime,
     _normalize_row,
     _text,
+)
+from ingest_and_merge.utils import (
     logger,
 )
 

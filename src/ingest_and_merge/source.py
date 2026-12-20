@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 from typing import Any
 
 from ingest_and_merge.store import MemberStore
-from ingest_and_merge.utils import PAGE_FIELDS
+from ingest_and_merge.normalization import PAGE_FIELDS
 
 
 class SourceApiError(RuntimeError):
