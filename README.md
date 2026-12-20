@@ -78,6 +78,31 @@ interpreting code meanings.
   records, members, outcomes, ingestion time, rejected rows, and data-quality
   issue count.
 
+Every data endpoint includes `tenant_id` in the path. Replace `tenant-demo`
+below with the intended tenant ID. This demo scopes queries by tenant but does
+not authenticate callers or enforce tenant authorization. Member IDs and
+care-manager filters go in JSON request bodies, never in URLs.
+
+```bash
+# Look up one member
+curl -X POST http://localhost:8000/v1/tenants/tenant-demo/members/lookup \
+  -H 'Content-Type: application/json' \
+  -d '{"mbr_id":"SYN-M-447152"}'
+
+# Search for members assigned to a care manager
+curl -X POST http://localhost:8000/v1/tenants/tenant-demo/members/search \
+  -H 'Content-Type: application/json' \
+  -d '{"care_manager":"CM-A","limit":100,"offset":0}'
+
+# Get the prioritized worklist for a care manager
+curl -X POST http://localhost:8000/v1/tenants/tenant-demo/worklists/care-manager \
+  -H 'Content-Type: application/json' \
+  -d '{"care_manager":"CM-A"}'
+
+# Read tenant-specific ingestion status
+curl http://localhost:8000/v1/tenants/tenant-demo/admin/status
+```
+
 Care-manager worklists are persisted in the indexed `care_manager_worklist`
 projection, not assembled by the worklist request. Snapshot, claim, and outcome
 changes refresh affected members in the same SQLite transaction. Existing
