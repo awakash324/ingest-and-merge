@@ -24,7 +24,7 @@ class MemberRecord(BaseModel):
     preferred_language: str | None
     phone: str | None
     care_manager: str | None
-    risk_tier: int
+    risk_tier: int | None
     open_gaps: list[str]
     last_contact_at: datetime | None
     last_contact_outcome: str | None

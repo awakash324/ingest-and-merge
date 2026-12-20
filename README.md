@@ -46,17 +46,19 @@ The API client is exercised with mocked transport in tests; no live source is
 contacted.
 
 Each member file is one JSON page with `snapshot_date`, `page`, `page_size`,
-`total_pages`, `next_page`, and `data`. Each `data` item must contain the export
-fields `mbr_id`, `first_name`, `last_name`, `sex`, `birth_year`,
-`preferred_language`, `phone`, `care_manager`, `risk_tier`, `open_gaps`,
-`last_contact_at`, `last_contact_outcome`, `outreach_opt_out`, and
-`enrollment_status`. Nullable fields should be represented as JSON `null`;
-blank opt-out values are accepted as unknown. Pages can be passed in any order.
-The loader supports repeated ingestion and stores one record per distinct
-tenant/member/snapshot content. Recent claims from a `{ "data": [...] }` response can also be imported from a
-JSON file with `--claims-file recent_claims.json`, or fetched from the
-explicitly configured `MEMBER_CLAIMS_SOURCE_PATH`. The service joins claims by
-`mbr_id` only; it retains `code`, dates, and informational `note` without
+`total_pages`, `next_page`, and `data`. `mbr_id` is the required member-row
+field. Other export fields may be absent, `null`, or empty: text/date/phone
+fields normalize to `null`, missing `open_gaps` to `[]`, and missing or invalid
+`risk_tier` to `null`. Missing enrollment or opt-out status normalizes to
+`unknown`; such members are excluded from outreach. These fallback values and
+malformed optional values are recorded as quality issues rather than rejecting
+the whole member. Unknown extra row fields are ignored. Pages can be passed in
+any order. The loader supports repeated ingestion and stores one record per
+distinct tenant/member/snapshot content. Recent claims from a `{ "data": [...] }`
+response can also be imported from a JSON file with `--claims-file
+recent_claims.json`, or fetched from the explicitly configured
+`MEMBER_CLAIMS_SOURCE_PATH`. The service associates claims by `mbr_id` within
+the same tenant; it retains `code`, dates, and informational `note` without
 interpreting code meanings.
 
 ## API

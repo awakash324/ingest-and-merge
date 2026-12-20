@@ -48,22 +48,6 @@ logger.propagate = False
 
 
 PAGE_FIELDS = {"snapshot_date", "page", "page_size", "total_pages", "next_page", "data"}
-ROW_FIELDS = {
-    "mbr_id",
-    "first_name",
-    "last_name",
-    "sex",
-    "birth_year",
-    "preferred_language",
-    "phone",
-    "care_manager",
-    "risk_tier",
-    "open_gaps",
-    "last_contact_at",
-    "last_contact_outcome",
-    "outreach_opt_out",
-    "enrollment_status",
-}
 OPT_OUT_VALUES = {
     "yes": "opted_out",
     "y": "opted_out",
@@ -130,28 +114,84 @@ def _normalize_opt_out(value: Any) -> str:
 
 
 def _normalize_row(row: Any, snapshot_date: str) -> tuple[dict[str, Any], list[str]]:
-    if not isinstance(row, dict) or set(row) != ROW_FIELDS:
-        raise ValueError("invalid_row_shape")
-    mbr_id = _text(row["mbr_id"])
-    enrollment_status = _text(row["enrollment_status"])
-    enrollment_status = enrollment_status.casefold() if enrollment_status else None
-    if not mbr_id or enrollment_status not in ENROLLMENT_VALUES:
-        raise ValueError("invalid_required_value")
-
-    opt_out = _normalize_opt_out(row["outreach_opt_out"])
-
-    risk_tier = _optional_integer(row["risk_tier"])
-    if risk_tier is None or risk_tier not in (1, 2, 3, 4):
-        raise ValueError("invalid_risk_tier")
-    birth_year = _optional_integer(row["birth_year"])
-    gaps = row["open_gaps"]
-    if not isinstance(gaps, list) or any(not isinstance(gap, str) or not gap.strip() for gap in gaps):
-        raise ValueError("invalid_open_gaps")
-    contact_outcome = _text(row["last_contact_outcome"])
-    contact_at = _iso_datetime(row["last_contact_at"])
-
-    phone = row["phone"]
+    if not isinstance(row, dict) or "mbr_id" not in row:
+        raise ValueError("missing_required_mbr_id")
     quality_issues: list[str] = []
+
+    try:
+        mbr_id = _text(row["mbr_id"])
+    except ValueError:
+        mbr_id = None
+    if not mbr_id:
+        raise ValueError("missing_required_mbr_id")
+
+    def optional_text(field: str) -> str | None:
+        try:
+            return _text(row.get(field))
+        except ValueError:
+            quality_issues.append(f"invalid_{field}")
+            return None
+
+    raw_enrollment_status = row.get("enrollment_status")
+    enrollment_status = optional_text("enrollment_status")
+    enrollment_status = enrollment_status.casefold() if enrollment_status else None
+    if enrollment_status not in ENROLLMENT_VALUES:
+        quality_issues.append(
+            "missing_enrollment_status"
+            if raw_enrollment_status is None or raw_enrollment_status == ""
+            else "invalid_enrollment_status"
+        )
+        enrollment_status = "unknown"
+
+    try:
+        opt_out = _normalize_opt_out(row.get("outreach_opt_out"))
+    except ValueError:
+        opt_out = "unknown"
+        quality_issues.append("invalid_opt_out")
+    if "outreach_opt_out" not in row:
+        quality_issues.append("missing_opt_out")
+
+    try:
+        risk_tier = _optional_integer(row.get("risk_tier"))
+    except ValueError:
+        risk_tier = None
+        quality_issues.append("invalid_risk_tier")
+    if risk_tier is None:
+        if "risk_tier" not in row or row.get("risk_tier") in ("", None):
+            quality_issues.append("missing_risk_tier")
+    elif risk_tier not in (1, 2, 3, 4):
+        risk_tier = None
+        quality_issues.append("invalid_risk_tier")
+
+    try:
+        birth_year = _optional_integer(row.get("birth_year"))
+    except ValueError:
+        birth_year = None
+        quality_issues.append("invalid_birth_year")
+
+    gaps = row.get("open_gaps")
+    if gaps is None or gaps == "":
+        gaps = []
+        if "open_gaps" not in row:
+            quality_issues.append("missing_open_gaps")
+    if not isinstance(gaps, list):
+        gaps = []
+        quality_issues.append("invalid_open_gaps")
+    invalid_gap_values = any(
+        not isinstance(gap, str) or not gap.strip() for gap in gaps
+    )
+    normalized_gaps = sorted({gap.strip() for gap in gaps if isinstance(gap, str) and gap.strip()})
+    if invalid_gap_values:
+        quality_issues.append("invalid_open_gaps")
+
+    contact_outcome = optional_text("last_contact_outcome")
+    try:
+        contact_at = _iso_datetime(row.get("last_contact_at"))
+    except (TypeError, ValueError):
+        contact_at = None
+        quality_issues.append("invalid_last_contact_at")
+
+    phone = row.get("phone")
     if phone is not None and not isinstance(phone, str):
         phone = None
         quality_issues.append("invalid_phone")
@@ -168,22 +208,22 @@ def _normalize_row(row: Any, snapshot_date: str) -> tuple[dict[str, Any], list[s
 
     normalized = {
         "mbr_id": mbr_id,
-        "first_name": _text(row["first_name"]),
-        "last_name": _text(row["last_name"]),
-        "sex": _text(row["sex"]),
+        "first_name": optional_text("first_name"),
+        "last_name": optional_text("last_name"),
+        "sex": optional_text("sex"),
         "birth_year": birth_year,
-        "preferred_language": _text(row["preferred_language"]),
+        "preferred_language": optional_text("preferred_language"),
         "phone": phone,
-        "care_manager": _text(row["care_manager"]),
+        "care_manager": optional_text("care_manager"),
         "risk_tier": risk_tier,
-        "open_gaps": sorted({gap.strip() for gap in gaps}),
+        "open_gaps": normalized_gaps,
         "last_contact_at": contact_at,
         "last_contact_outcome": contact_outcome,
         "outreach_opt_out": opt_out,
         "enrollment_status": enrollment_status,
-        "quality_issues": quality_issues,
+        "quality_issues": sorted(set(quality_issues)),
     }
-    return normalized, quality_issues
+    return normalized, sorted(set(quality_issues))
 
 
 class MemberStore:
@@ -803,7 +843,7 @@ class MemberStore:
         return sorted(
             members,
             key=lambda member: (
-                -member["risk_tier"],
+                -(member["risk_tier"] or 0),
                 -len(member["open_gaps"]),
                 member["last_contact_at"] or "",
                 member["mbr_id"],

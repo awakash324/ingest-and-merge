@@ -414,10 +414,11 @@ def test_phone_quality_flags_and_bad_rows_are_reported_without_phi_logs(
     repeated = store.ingest_files("tenant-a", [page])
     captured = capsys.readouterr()
 
-    assert result["rows_inserted"] == 2
-    assert result["rows_rejected"] == 1
-    assert repeated["rows_rejected"] == 1
-    assert store.status("tenant-a")["rejected_rows"] == 1
+    assert result["rows_inserted"] == 3
+    assert result["rows_rejected"] == 0
+    assert repeated["rows_inserted"] == 0
+    assert repeated["rows_rejected"] == 0
+    assert store.status("tenant-a")["rejected_rows"] == 0
     record = store.get_member("tenant-a", "SYN-M-200454")
     assert record is not None
     assert record["phone"] is None
@@ -426,9 +427,50 @@ def test_phone_quality_flags_and_bad_rows_are_reported_without_phi_logs(
     chinese_language = store.get_member("tenant-a", "SYN-M-149868")
     assert chinese_language is not None
     assert chinese_language["preferred_language"] == "zh"
+    invalid_risk = store.get_member("tenant-a", "SYN-M-830434")
+    assert invalid_risk is not None
+    assert invalid_risk["risk_tier"] is None
+    assert invalid_risk["quality_issues"] == ["invalid_phone", "invalid_risk_tier"]
     assert "Member" not in captured.err
     assert "SYN-M-200454" not in captured.err
     assert "tenant-a" not in captured.err
+
+
+def test_missing_optional_member_fields_normalize_safely(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    eligible = member("SYN-M-447152", risk=4, opt_out="N")
+    eligible.pop("risk_tier")
+    eligible.pop("open_gaps")
+    eligible.pop("preferred_language")
+    eligible["first_name"] = ""
+    eligible["last_name"] = None
+    eligible["phone"] = ""
+    eligible["birth_year"] = ""
+    no_status = {"mbr_id": "SYN-M-810193"}
+    missing_id = {"first_name": "not-retained"}
+    page = write_page(
+        tmp_path / "missing-optional-fields.json", [eligible, no_status, missing_id]
+    )
+
+    result = store.ingest_files("tenant-a", [page])
+    member_with_missing_fields = store.get_member("tenant-a", "SYN-M-447152")
+    unknown_member = store.get_member("tenant-a", "SYN-M-810193")
+
+    assert result["rows_inserted"] == 2
+    assert result["rows_rejected"] == 1
+    assert member_with_missing_fields is not None
+    assert member_with_missing_fields["first_name"] is None
+    assert member_with_missing_fields["phone"] is None
+    assert member_with_missing_fields["risk_tier"] is None
+    assert member_with_missing_fields["open_gaps"] == []
+    assert "missing_risk_tier" in member_with_missing_fields["quality_issues"]
+    assert "missing_open_gaps" in member_with_missing_fields["quality_issues"]
+    assert unknown_member is not None
+    assert unknown_member["outreach_opt_out"] == "unknown"
+    assert unknown_member["enrollment_status"] == "unknown"
+    assert [row["mbr_id"] for row in store.worklist("tenant-a", "CM-A")] == [
+        "SYN-M-447152"
+    ]
 
 
 def test_source_client_follows_next_page_and_reruns_partial_fetch_idempotently(
