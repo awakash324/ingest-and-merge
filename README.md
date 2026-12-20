@@ -228,10 +228,9 @@ clinical policy engine. Dead-letter rows preserve rejected source payloads, and
 merge audit rows retain member identifiers and content hashes; these are
 database data, not log fields, and can contain PHI or member-linked information.
 They have no automated retention or purge policy. Do not expose this demo to
-untrusted networks or load production PHI. The five named source files were
-not available as downloadable attachments or in the session Library. The
-`examples/synthetic/` fixtures are the inline member, claims, and metadata
-sample responses supplied in the conversation; no live source was contacted.
+untrusted networks or load production PHI. No live source was contacted. The
+`examples/synthetic/` fixtures are the provided synthetic member, claims, and
+metadata responses.
 
 ## Docker
 
