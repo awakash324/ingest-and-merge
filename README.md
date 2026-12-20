@@ -313,14 +313,44 @@ docker run --rm -p 8000:8000 \
   member-export-service
 ```
 
-For a hosted evaluation deployment, use the repository's Dockerfile and
-configure the platform's assigned `PORT` environment variable (the container
-uses it, defaulting to `8000` locally). Attach persistent storage at `/data`
-and set `MEMBER_STORE_PATH=/data/members.sqlite3`; otherwise the SQLite database
-may be lost when an instance is replaced. Configure `/healthz` as the health
-check path. The image includes the synthetic examples; run the same importer
-command once from the deployed service's shell after deployment so the hosted
-database is seeded. Running it on a development machine would seed a different
-local database.
+## Deploy on Render
+
+The root `render.yaml` defines a Docker web service with `/readyz` health
+checks, the required API-key secrets, and a 1 GB persistent disk mounted at
+`/data` for SQLite. Deploy it from the Render Dashboard by creating a Blueprint
+from this repository's `main` branch. The disk requires a paid Render service
+plan; do not remove it if the database must survive restarts and deployments.
+The disk is for a single service instance, which matches this SQLite setup.
+
+When Render prompts for `TENANT_API_KEYS` and `ADMIN_API_KEY`, provide unique
+random secrets through the dashboard or a secret manager. `TENANT_API_KEYS`
+must be a JSON object mapping each allowed tenant ID to its unique key. Never
+commit the values to the repository.
+
+The image contains synthetic fixtures but does not ingest them automatically.
+After the first deploy, open the service shell and run this one-time, repeatable
+seed command:
+
+```bash
+python -m ingest_and_merge.ingest \
+  --tenant-id tenant-demo \
+  --claims-file examples/synthetic/recent_claims.json \
+  examples/synthetic/members_page_1.json \
+  examples/synthetic/members_page_2.json \
+  examples/synthetic/members_page_3.json
+```
+
+The command writes to `/data/members.sqlite3`; re-running it is idempotent.
+Use the service's HTTPS URL and the `tenant-demo` Bearer key to test API
+endpoints. `/healthz` and `/readyz` are public; tenant routes require the
+matching tenant key, while `/metrics` requires `ADMIN_API_KEY`.
+
+For other hosted platforms, use the repository's Dockerfile, honor the
+platform's assigned `PORT`, mount persistent storage at `/data`, and set
+`MEMBER_STORE_PATH=/data/members.sqlite3`. Configure `/readyz` as the health
+check path and provide `TENANT_API_KEYS` and `ADMIN_API_KEY` through the
+platform's secret manager. Run the importer from the deployed service's
+environment to seed its database; running it on a development machine seeds a
+different local database.
 
 Run tests with `pytest`.
