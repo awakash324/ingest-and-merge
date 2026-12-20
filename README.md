@@ -6,6 +6,36 @@ care-manager search/worklists, consent-gated local outcome persistence, health
 checks, tenant-specific ingestion status, and static tenant-bound Bearer API-key
 authentication.
 
+## Assumptions
+
+- The included member and claim data is synthetic; this demo is not approved for
+  production PHI.
+- `mbr_id` is the required member identifier. Missing or unknown consent is
+  treated as unknown and suppresses outreach; only an explicit non-opt-out
+  value permits a member into a worklist.
+- The member-page `snapshot_date` versions profile data. `last_contact_at` is
+  a separate event timestamp normalized to UTC. Claims are retained as
+  informational records; their codes do not automatically close care gaps.
+- Tenant access is selected by the `tenant_id` path and authorized by that
+  tenant's unique static Bearer API key. The API does not provide user
+  identities; keys are configured by the operator.
+- SQLite persistence depends on mounting a persistent volume. Imports are
+  initiated by the operator; deployment does not automatically load or refresh
+  source data.
+
+## Cut List
+
+- No worklist or review-queue UI; the worklist is API-only, with a JSON
+  admin/status endpoint.
+- No live upstream poller or scheduler; use the CLI or local JSON files to
+  import data.
+- No probabilistic/fuzzy member matching; records are keyed by exact `mbr_id`
+  and tenant, with deterministic snapshot and event-time rules.
+- No OAuth/SSO, user accounts, or role-based access control. This demo uses
+  static per-tenant API keys and a separate admin key for `/metrics`; rotate
+  keys through deployment secrets and restart the service.
+- No encryption at rest or automatic retention/purge controls.
+
 ## Run locally
 
 ```bash
