@@ -127,6 +127,14 @@ mean not opted out. Lookup redacts phone numbers for members who are opted out,
 have unknown opt-out status, or are not active. Search is tenant-scoped but
 includes all enrollment/opt-out statuses.
 
+## Code structure
+
+`main.py` wires the application. API route handlers live in `routers/`,
+request/response models in `schemas.py`, and the request-scoped store dependency
+in `dependencies.py`. SQLite persistence stays in `store.py`; source-specific
+normalization rules live in `normalization.py`, separate from generic logging
+utilities in `utils.py`.
+
 ## Merge and quality rules
 
 The export provides a profile `snapshot_date` and a separate
