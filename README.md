@@ -226,4 +226,12 @@ docker run --rm -p 8000:8000 \
   member-export-service
 ```
 
+For a hosted evaluation deployment, use the repository's Dockerfile and
+configure the platform's assigned `PORT` environment variable (the container
+uses it, defaulting to `8000` locally). Attach persistent storage at `/data`
+and set `MEMBER_STORE_PATH=/data/members.sqlite3`; otherwise the SQLite database
+may be lost when an instance is replaced. Configure `/healthz` as the health
+check path. Seed the hosted database with synthetic export pages before testing
+member APIs.
+
 Run tests with `pytest`.
