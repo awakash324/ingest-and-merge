@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 
+from ingest_and_merge.auth import require_admin_api_key
 from ingest_and_merge.dependencies import get_store
 from ingest_and_merge.store import MemberStore
 
 
-router = APIRouter(tags=["metrics"])
+router = APIRouter(tags=["metrics"], dependencies=[Depends(require_admin_api_key)])
 
 METRICS = (
     ("ingest_batches_total", "counter", "Number of completed ingest batches."),

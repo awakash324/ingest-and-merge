@@ -3,7 +3,38 @@
 A tenant-scoped test/demo FastAPI service that imports paginated member JSON and
 recent claims into a persistent local SQLite store. It provides member lookup,
 care-manager search/worklists, consent-gated local outcome persistence, health
-checks, and tenant-specific ingestion status.
+checks, tenant-specific ingestion status, and static tenant-bound Bearer API-key
+authentication.
+
+## Assumptions
+
+- The included member and claim data is synthetic; this demo is not approved for
+  production PHI.
+- `mbr_id` is the required member identifier. Missing or unknown consent is
+  treated as unknown and suppresses outreach; only an explicit non-opt-out
+  value permits a member into a worklist.
+- The member-page `snapshot_date` versions profile data. `last_contact_at` is
+  a separate event timestamp normalized to UTC. Claims are retained as
+  informational records; their codes do not automatically close care gaps.
+- Tenant access is selected by the `tenant_id` path and authorized by that
+  tenant's unique static Bearer API key. The API does not provide user
+  identities; keys are configured by the operator.
+- SQLite persistence depends on mounting a persistent volume. Imports are
+  initiated by the operator; deployment does not automatically load or refresh
+  source data.
+
+## Cut List
+
+- No worklist or review-queue UI; the worklist is API-only, with a JSON
+  admin/status endpoint.
+- No live upstream poller or scheduler; use the CLI or local JSON files to
+  import data.
+- No probabilistic/fuzzy member matching; records are keyed by exact `mbr_id`
+  and tenant, with deterministic snapshot and event-time rules.
+- No OAuth/SSO, user accounts, or role-based access control. This demo uses
+  static per-tenant API keys and a separate admin key for `/metrics`; rotate
+  keys through deployment secrets and restart the service.
+- No encryption at rest or automatic retention/purge controls.
 
 ## Run locally
 
@@ -11,6 +42,7 @@ checks, and tenant-specific ingestion status.
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
+# Configure TENANT_API_KEYS and ADMIN_API_KEY as described in the API section.
 uvicorn ingest_and_merge.main:app --reload --no-access-log
 ```
 
@@ -84,48 +116,83 @@ interpreting code meanings.
 ## API
 
 - `GET /healthz` is a liveness check; `GET /readyz` checks database readiness.
-- `GET /metrics` exposes aggregate Prometheus text-format metrics. It has no
-  tenant, member, or care-manager labels.
+- `GET /metrics` exposes aggregate Prometheus text-format metrics. It requires
+  the separate admin Bearer token and has no tenant, member, or care-manager
+  labels.
 - `POST /v1/tenants/{tenant_id}/members/lookup` looks up a member; send `mbr_id`
-  in the JSON body.
+  in the JSON body. Requires that tenant's Bearer token.
 - `POST /v1/tenants/{tenant_id}/members/search` searches members; send
-  `care_manager`, `limit`, and `offset` in the JSON body.
+  `care_manager`, `limit`, and `offset` in the JSON body. Requires that
+  tenant's Bearer token.
 - `POST /v1/tenants/{tenant_id}/worklists/care-manager` returns the care
-  manager's worklist; send `care_manager` in the JSON body.
+  manager's worklist; send `care_manager` in the JSON body. Requires that
+  tenant's Bearer token.
 - `POST /v1/tenants/{tenant_id}/outcomes` persists a local outcome using
   `mbr_id`, `last_contact_at`, and `last_contact_outcome`; it accepts writes
   only for a member in that tenant who is active and explicitly not opted out.
-  Repeating the same event is idempotent.
+  Repeating the same event is idempotent. Requires that tenant's Bearer token.
 - `GET /v1/tenants/{tenant_id}/admin/status` reports that tenant's aggregate
   records, members, outcomes, ingestion time, rejected rows, and data-quality
-  issue count.
+  issue count. Requires that tenant's Bearer token.
 
-Every data endpoint includes `tenant_id` in the path. Replace `tenant-demo`
-below with the intended tenant ID. This demo scopes queries by tenant but does
-not authenticate callers or enforce tenant authorization. Member IDs and
-care-manager filters go in JSON request bodies, never in URLs.
+Tenant API keys are configured as a JSON object in `TENANT_API_KEYS`, mapping
+each `tenant_id` to its own unique, static API key. Keys must contain at least
+32 non-whitespace ASCII characters. Set a separate unique key in
+`ADMIN_API_KEY` for the service-wide `/metrics` endpoint. Keys are read when
+the app starts; rotate them by updating the deployment secret and restarting
+the service. Generate keys once and keep them in a deployment secret manager;
+do not commit keys to the repository or regenerate them on every restart.
+Use HTTPS for remote deployments so Bearer tokens are not sent over plaintext
+connections.
+
+For local testing, generate a tenant key and an admin key once, then store
+their values in your shell or local secret manager:
+
+```bash
+python -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+Set the generated values (replace the example tenant ID if needed):
+
+```bash
+export TENANT_DEMO_API_KEY='paste-generated-tenant-key-here'
+export ADMIN_API_KEY='paste-a-different-generated-admin-key-here'
+export TENANT_API_KEYS="{\"tenant-demo\":\"$TENANT_DEMO_API_KEY\"}"
+```
+
+Every tenant data endpoint requires a Bearer token mapped to the `tenant_id`
+in its path; a tenant key cannot authorize requests for another tenant.
+Missing or invalid credentials are rejected. If key configuration is absent,
+protected endpoints fail closed with HTTP 503. `/healthz` and `/readyz` remain
+public and return only minimal health state. Member IDs and care-manager
+filters go in JSON request bodies, never in URLs.
 
 ```bash
 # Look up one member
 curl -X POST http://localhost:8000/v1/tenants/tenant-demo/members/lookup \
+  -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"mbr_id":"SYN-M-447152"}'
 
 # Search for members assigned to a care manager
 curl -X POST http://localhost:8000/v1/tenants/tenant-demo/members/search \
+  -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"care_manager":"CM-A","limit":100,"offset":0}'
 
 # Get the prioritized worklist for a care manager
 curl -X POST http://localhost:8000/v1/tenants/tenant-demo/worklists/care-manager \
+  -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"care_manager":"CM-A"}'
 
 # Read tenant-specific ingestion status
-curl http://localhost:8000/v1/tenants/tenant-demo/admin/status
+curl http://localhost:8000/v1/tenants/tenant-demo/admin/status \
+  -H "Authorization: Bearer $TENANT_DEMO_API_KEY"
 
 # Scrape aggregate service metrics
-curl http://localhost:8000/metrics
+curl http://localhost:8000/metrics \
+  -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 
 Care-manager worklists are persisted in the indexed `care_manager_worklist`
@@ -223,9 +290,10 @@ Member IDs and care-manager filters are sent in request bodies, never URLs.
 Disable HTTP access logs (`--no-access-log`) in custom deployments as a defense
 in depth. The status route is aggregate-only.
 
-This is a test/demo service, not production PHI storage. It does not implement
-authentication/authorization, encryption-at-rest, retention controls, or a
-clinical policy engine. Dead-letter rows preserve rejected source payloads, and
+This is a test/demo service, not production PHI storage. It uses static
+tenant-bound Bearer API keys, but does not provide user identities, roles,
+encryption-at-rest, retention controls, or a clinical policy engine. Dead-letter
+rows preserve rejected source payloads, and
 merge audit rows retain member identifiers and content hashes; these are
 database data, not log fields, and can contain PHI or member-linked information.
 They have no automated retention or purge policy. Do not expose this demo to
@@ -240,6 +308,8 @@ docker build -t member-export-service .
 docker run --rm -p 8000:8000 \
   -v "$PWD/data:/data" \
   -e MEMBER_STORE_PATH=/data/members.sqlite3 \
+  -e TENANT_API_KEYS="$TENANT_API_KEYS" \
+  -e ADMIN_API_KEY="$ADMIN_API_KEY" \
   member-export-service
 ```
 

@@ -17,6 +17,31 @@ from ingest_and_merge.store import MemberStore
 from ingest_and_merge.utils import SafeJsonFormatter
 
 
+TEST_TENANT_API_KEYS = {
+    "tenant-demo": "tenant-demo-test-key-" + "d" * 32,
+    "tenant-a": "tenant-a-test-key-" + "a" * 32,
+    "tenant-b": "tenant-b-test-key-" + "b" * 32,
+    "tenant-c": "tenant-c-test-key-" + "c" * 32,
+    "tenant-private": "tenant-private-test-key-" + "p" * 32,
+}
+TEST_ADMIN_API_KEY = "admin-test-key-" + "m" * 32
+
+
+def api_headers(tenant_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {TEST_TENANT_API_KEYS[tenant_id]}"}
+
+
+def authenticated_client(
+    store: MemberStore, tenant_id: str = "tenant-a"
+) -> TestClient:
+    app = create_app(
+        store,
+        tenant_api_keys=TEST_TENANT_API_KEYS,
+        admin_api_key=TEST_ADMIN_API_KEY,
+    )
+    return TestClient(app, headers=api_headers(tenant_id))
+
+
 def member(
     mbr_id: str,
     *,
@@ -89,7 +114,7 @@ def api_page(
 
 
 def test_health_and_readiness(tmp_path: Path) -> None:
-    client = TestClient(create_app(MemberStore(tmp_path / "members.sqlite3")))
+    client = authenticated_client(MemberStore(tmp_path / "members.sqlite3"))
 
     assert client.get("/healthz").json() == {"status": "ok"}
     assert client.get("/readyz").json() == {"status": "ready"}
@@ -101,9 +126,11 @@ def test_metrics_are_aggregate_only_and_expose_ingest_counts(tmp_path: Path) -> 
         "tenant-private",
         [api_page([member("SYN-M-447152")], page=1, total_pages=1, next_page=None)],
     )
-    client = TestClient(create_app(store))
+    client = authenticated_client(store)
 
-    response = client.get("/metrics")
+    response = client.get(
+        "/metrics", headers={"Authorization": f"Bearer {TEST_ADMIN_API_KEY}"}
+    )
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/plain")
@@ -131,7 +158,7 @@ def test_supplied_synthetic_export_fixtures_seed_and_serve_records(
 
     member_result = store.ingest_files("tenant-demo", member_pages)
     claim_result = store.ingest_claims("tenant-demo", claims_document)
-    client = TestClient(create_app(store))
+    client = authenticated_client(store, "tenant-demo")
     member_response = client.post(
         "/v1/tenants/tenant-demo/members/lookup",
         json={"mbr_id": "SYN-M-165703"},
@@ -162,6 +189,69 @@ def test_supplied_synthetic_export_fixtures_seed_and_serve_records(
     assert "SYN-M-165703" in {
         row["mbr_id"] for row in worklist_response.json()
     }
+
+
+def test_static_bearer_keys_are_tenant_bound_and_metrics_are_admin_only(
+    tmp_path: Path,
+) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    app = create_app(
+        store,
+        tenant_api_keys={
+            "tenant-a": TEST_TENANT_API_KEYS["tenant-a"],
+            "tenant-b": TEST_TENANT_API_KEYS["tenant-b"],
+        },
+        admin_api_key=TEST_ADMIN_API_KEY,
+    )
+    client = TestClient(app)
+    tenant_a_client = TestClient(app, headers=api_headers("tenant-a"))
+    tenant_b_client = TestClient(app, headers=api_headers("tenant-b"))
+    admin_client = TestClient(
+        app, headers={"Authorization": f"Bearer {TEST_ADMIN_API_KEY}"}
+    )
+
+    assert client.get("/v1/tenants/tenant-a/admin/status").status_code == 401
+    assert tenant_a_client.get("/v1/tenants/tenant-a/admin/status").status_code == 200
+    assert tenant_a_client.get("/v1/tenants/tenant-b/admin/status").status_code == 401
+    assert tenant_b_client.get("/v1/tenants/tenant-b/admin/status").status_code == 200
+    assert tenant_a_client.get("/metrics").status_code == 401
+    assert admin_client.get("/metrics").status_code == 200
+    assert admin_client.get("/v1/tenants/tenant-a/admin/status").status_code == 401
+    assert client.get("/healthz").status_code == 200
+    assert client.get("/readyz").status_code == 200
+
+
+def test_tenant_api_routes_fail_closed_without_key_configuration(
+    tmp_path: Path,
+) -> None:
+    app = create_app(
+        MemberStore(tmp_path / "members.sqlite3"),
+        tenant_api_keys={},
+        admin_api_key=TEST_ADMIN_API_KEY,
+    )
+    client = TestClient(app)
+
+    response = client.get("/v1/tenants/tenant-a/admin/status")
+
+    assert response.status_code == 503
+
+
+def test_api_keys_load_from_environment(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    tenant_key = TEST_TENANT_API_KEYS["tenant-a"]
+    monkeypatch.setenv("TENANT_API_KEYS", json.dumps({"tenant-a": tenant_key}))
+    monkeypatch.setenv("ADMIN_API_KEY", TEST_ADMIN_API_KEY)
+    client = TestClient(create_app(MemberStore(tmp_path / "members.sqlite3")))
+
+    assert client.get(
+        "/v1/tenants/tenant-a/admin/status",
+        headers={"Authorization": f"Bearer {tenant_key}"},
+    ).status_code == 200
+    assert client.get(
+        "/metrics",
+        headers={"Authorization": f"Bearer {TEST_ADMIN_API_KEY}"},
+    ).status_code == 200
 
 
 def test_rejected_rows_are_quarantined_and_merge_decisions_audited(
@@ -273,7 +363,7 @@ def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path)
         next_page=2,
     )
     store.ingest_files("tenant-a", [page])
-    client = TestClient(create_app(store))
+    client = authenticated_client(store)
 
     looked_up = client.post(
         "/v1/tenants/tenant-a/members/lookup", json={"mbr_id": "SYN-M-447152"}
@@ -286,7 +376,9 @@ def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path)
         "/v1/tenants/tenant-a/worklists/care-manager", json={"care_manager": "CM-A"}
     )
     missing = client.post(
-        "/v1/tenants/tenant-b/members/lookup", json={"mbr_id": "SYN-M-447152"}
+        "/v1/tenants/tenant-b/members/lookup",
+        json={"mbr_id": "SYN-M-447152"},
+        headers=api_headers("tenant-b"),
     )
     status = client.get("/v1/tenants/tenant-a/admin/status")
 
@@ -299,7 +391,13 @@ def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path)
     assert [row["mbr_id"] for row in worklist.json()] == ["SYN-M-447152"]
     assert missing.status_code == 404
     assert status.json()["records_loaded"] == 2
-    assert client.get("/v1/tenants/tenant-b/admin/status").json()["records_loaded"] == 0
+    assert (
+        client.get(
+            "/v1/tenants/tenant-b/admin/status",
+            headers=api_headers("tenant-b"),
+        ).json()["records_loaded"]
+        == 0
+    )
     assert "first_name" not in status.json()
 
 
@@ -362,16 +460,20 @@ def test_recent_claims_are_tenant_scoped_idempotent_and_code_agnostic(tmp_path: 
     first = ingest_recent_claims(store, "tenant-a", client)
     second = ingest_recent_claims(store, "tenant-a", client)
     tenant_b_claims = store.ingest_claims("tenant-b", document)
-    app_client = TestClient(create_app(store))
+    app_client = authenticated_client(store)
 
     response = app_client.post(
         "/v1/tenants/tenant-a/members/lookup", json={"mbr_id": "SYN-M-221211"}
     )
     other_tenant = app_client.post(
-        "/v1/tenants/tenant-b/members/lookup", json={"mbr_id": "SYN-M-221211"}
+        "/v1/tenants/tenant-b/members/lookup",
+        json={"mbr_id": "SYN-M-221211"},
+        headers=api_headers("tenant-b"),
     )
     unclaimed_tenant = app_client.post(
-        "/v1/tenants/tenant-c/members/lookup", json={"mbr_id": "SYN-M-221211"}
+        "/v1/tenants/tenant-c/members/lookup",
+        json={"mbr_id": "SYN-M-221211"},
+        headers=api_headers("tenant-c"),
     )
 
     assert first["rows_inserted"] == 4
@@ -407,7 +509,7 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
     )
     store.ingest_files("tenant-a", [page])
     store.ingest_files("tenant-b", [page])
-    client = TestClient(create_app(store))
+    client = authenticated_client(store)
     payload = {
         "mbr_id": "SYN-M-447152",
         "last_contact_at": "2026-12-10T12:00:00-05:00",
@@ -419,6 +521,7 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
     same_member_other_tenant = client.post(
         "/v1/tenants/tenant-b/members/lookup",
         json={"mbr_id": "SYN-M-447152"},
+        headers=api_headers("tenant-b"),
     )
     opted_out = client.post(
         "/v1/tenants/tenant-a/outcomes",
@@ -431,6 +534,7 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
     missing_member = client.post(
         "/v1/tenants/tenant-b/outcomes",
         json={**payload, "mbr_id": "SYN-M-999999"},
+        headers=api_headers("tenant-b"),
     )
 
     assert created.status_code == 201
