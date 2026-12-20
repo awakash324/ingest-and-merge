@@ -120,9 +120,68 @@ class MemberStore:
                 CREATE INDEX IF NOT EXISTS member_outcomes_member
                     ON member_outcomes (tenant_id, member_id, occurred_at DESC, outcome_id DESC)
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS care_manager_worklist (
+                    tenant_id TEXT NOT NULL,
+                    care_manager TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    risk_priority INTEGER NOT NULL,
+                    gap_count INTEGER NOT NULL,
+                    last_contact_at TEXT,
+                    member_json TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, member_id)
+                )
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS care_manager_worklist_order
+                    ON care_manager_worklist (
+                        tenant_id, care_manager, risk_priority DESC, gap_count DESC,
+                        last_contact_at, member_id
+                    )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS projection_state (
+                    projection_name TEXT PRIMARY KEY,
+                    initialized INTEGER NOT NULL
+                )
+                """,
             )
             for statement in statements:
                 connection.execute(statement)
+            initialized = connection.execute(
+                """
+                SELECT initialized FROM projection_state
+                WHERE projection_name = 'care_manager_worklist'
+                """
+            ).fetchone()
+            if initialized is None:
+                cursor = connection.execute(
+                    """
+                    SELECT tenant_id, member_id
+                    FROM member_snapshots
+                    GROUP BY tenant_id, member_id
+                    ORDER BY tenant_id, member_id
+                    """
+                )
+                tenant_id = None
+                member_ids: list[str] = []
+                for row in cursor:
+                    if tenant_id is not None and row["tenant_id"] != tenant_id:
+                        self._refresh_worklist(connection, tenant_id, member_ids)
+                        member_ids = []
+                    tenant_id = row["tenant_id"]
+                    member_ids.append(row["member_id"])
+                    if len(member_ids) == 400:
+                        self._refresh_worklist(connection, tenant_id, member_ids)
+                        member_ids = []
+                if tenant_id is not None:
+                    self._refresh_worklist(connection, tenant_id, member_ids)
+                connection.execute(
+                    """
+                    INSERT INTO projection_state (projection_name, initialized)
+                    VALUES ('care_manager_worklist', 1)
+                    """
+                )
 
     def is_ready(self) -> bool:
         try:
@@ -148,6 +207,7 @@ class MemberStore:
         page_list = list(documents)
         rows_seen = rows_inserted = rows_rejected = quality_issues = 0
         inserted_keys_this_batch: set[tuple[str, str, str]] = set()
+        changed_member_ids: set[str] = set()
         with self._connect() as connection:
             for document in page_list:
                 if not isinstance(document, dict) or set(document) != PAGE_FIELDS:
@@ -266,6 +326,7 @@ class MemberStore:
                             """,
                             (tenant_id, member_id, snapshot_date),
                         )
+                        changed_member_ids.add(member_id)
                         connection.execute(
                             """
                             INSERT OR IGNORE INTO member_snapshot_conflicts (
@@ -310,8 +371,10 @@ class MemberStore:
                     )
                     rows_inserted += 1
                     inserted_keys_this_batch.add((tenant_id, member_id, snapshot_date))
+                    changed_member_ids.add(member_id)
                     quality_issues += len(row_issues)
 
+            self._refresh_worklist(connection, tenant_id, changed_member_ids)
             completed_at = datetime.now(timezone.utc).isoformat()
             connection.execute(
                 """
@@ -376,6 +439,7 @@ class MemberStore:
         rows = document.get("data") if isinstance(document, dict) else None
         rows = rows if isinstance(rows, list) else [document]
         rows_seen = rows_inserted = rows_rejected = 0
+        changed_member_ids: set[str] = set()
         with self._connect() as connection:
             for row_index, row in enumerate(rows):
                 rows_seen += 1
@@ -432,7 +496,10 @@ class MemberStore:
                     ),
                 )
                 rows_inserted += cursor.rowcount
+                if cursor.rowcount:
+                    changed_member_ids.add(member_id)
 
+            self._refresh_worklist(connection, tenant_id, changed_member_ids)
             completed_at = datetime.now(timezone.utc).isoformat()
             connection.execute(
                 """
@@ -461,29 +528,6 @@ class MemberStore:
             "pages_processed": 0,
         }
 
-    def _claims_for_tenant(self, tenant_id: str) -> dict[str, list[dict[str, Any]]]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT member_id, code, service_date, received_date, note
-                FROM member_claims
-                WHERE tenant_id = ?
-                ORDER BY member_id, received_date DESC, service_date DESC, code
-                """,
-                (tenant_id,),
-            ).fetchall()
-        claims: dict[str, list[dict[str, Any]]] = {}
-        for row in rows:
-            claims.setdefault(row["member_id"], []).append(
-                {
-                    "code": row["code"],
-                    "service_date": row["service_date"],
-                    "received_date": row["received_date"],
-                    "note": row["note"],
-                }
-            )
-        return claims
-
     def add_outcome(
         self, tenant_id: str, member_id: str, occurred_at: Any, outcome: Any
     ) -> tuple[dict[str, str], bool]:
@@ -505,10 +549,7 @@ class MemberStore:
 
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            member = next(
-                (record for record in self._members(tenant_id) if record["mbr_id"] == member_id),
-                None,
-            )
+            member = next(iter(self._members(tenant_id, [member_id], connection)), None)
             if member is None:
                 raise LookupError("member not found")
             if (
@@ -524,46 +565,80 @@ class MemberStore:
                 """,
                 (outcome_id, tenant_id, member_id, occurred_at, outcome),
             )
+            if cursor.rowcount:
+                self._refresh_worklist(connection, tenant_id, {member_id})
         inserted = cursor.rowcount == 1
         if inserted:
             logger.info("member_outcome_stored", extra={"rows_inserted": 1})
         return payload, inserted
 
-    def _outcomes_for_tenant(self, tenant_id: str) -> dict[str, list[dict[str, Any]]]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT member_id, outcome_id, occurred_at, outcome
-                FROM member_outcomes
-                WHERE tenant_id = ?
-                ORDER BY member_id, occurred_at DESC, outcome_id DESC
-                """,
-                (tenant_id,),
-            ).fetchall()
-        outcomes: dict[str, list[dict[str, Any]]] = {}
-        for row in rows:
-            outcomes.setdefault(row["member_id"], []).append(dict(row))
-        return outcomes
+    def _members(
+        self,
+        tenant_id: str,
+        member_ids: Iterable[str] | None = None,
+        connection: sqlite3.Connection | None = None,
+    ) -> list[dict[str, Any]]:
+        if connection is None:
+            with self._connect() as connection:
+                return self._members(tenant_id, member_ids, connection)
 
-    def _members(self, tenant_id: str) -> list[dict[str, Any]]:
-        with self._connect() as connection:
-            rows = connection.execute(
-                """
-                SELECT member_id, snapshot_date, payload_hash, contact_at, record_json
-                FROM member_snapshots
-                WHERE tenant_id = ?
-                ORDER BY member_id, snapshot_date DESC
-                """,
-                (tenant_id,),
-            ).fetchall()
+        selected_ids = sorted(set(member_ids)) if member_ids is not None else None
+        if selected_ids == []:
+            return []
+        member_filter = ""
+        parameters: list[Any] = [tenant_id]
+        if selected_ids is not None:
+            placeholders = ",".join("?" for _ in selected_ids)
+            member_filter = f" AND member_id IN ({placeholders})"
+            parameters.extend(selected_ids)
+
+        rows = connection.execute(
+            f"""
+            SELECT member_id, snapshot_date, payload_hash, contact_at, record_json
+            FROM member_snapshots
+            WHERE tenant_id = ?{member_filter}
+            ORDER BY member_id, snapshot_date DESC
+            """,
+            parameters,
+        ).fetchall()
 
         grouped: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             grouped.setdefault(row["member_id"], []).append(row)
 
         results: list[dict[str, Any]] = []
-        claims_by_member = self._claims_for_tenant(tenant_id)
-        outcomes_by_member = self._outcomes_for_tenant(tenant_id)
+        claims_rows = connection.execute(
+            f"""
+            SELECT member_id, code, service_date, received_date, note
+            FROM member_claims
+            WHERE tenant_id = ?{member_filter}
+            ORDER BY member_id, received_date DESC, service_date DESC, code
+            """,
+            parameters,
+        ).fetchall()
+        claims_by_member: dict[str, list[dict[str, Any]]] = {}
+        for row in claims_rows:
+            claims_by_member.setdefault(row["member_id"], []).append(
+                {
+                    "code": row["code"],
+                    "service_date": row["service_date"],
+                    "received_date": row["received_date"],
+                    "note": row["note"],
+                }
+            )
+        outcomes_rows = connection.execute(
+            f"""
+            SELECT member_id, outcome_id, occurred_at, outcome
+            FROM member_outcomes
+            WHERE tenant_id = ?{member_filter}
+            ORDER BY member_id, occurred_at DESC, outcome_id DESC
+            """,
+            parameters,
+        ).fetchall()
+        outcomes_by_member: dict[str, list[dict[str, Any]]] = {}
+        for row in outcomes_rows:
+            outcomes_by_member.setdefault(row["member_id"], []).append(dict(row))
+
         for member_id, snapshots in grouped.items():
             latest_snapshot = snapshots[0]
             profile = json.loads(latest_snapshot["record_json"])
@@ -601,6 +676,59 @@ class MemberStore:
             results.append(profile)
         return results
 
+    def _refresh_worklist(
+        self,
+        connection: sqlite3.Connection,
+        tenant_id: str,
+        member_ids: Iterable[str],
+    ) -> None:
+        selected_ids = sorted(set(member_ids))
+        if not selected_ids:
+            return
+        for offset in range(0, len(selected_ids), 400):
+            batch_ids = selected_ids[offset : offset + 400]
+            members = {
+                member["mbr_id"]: member
+                for member in self._members(tenant_id, batch_ids, connection)
+            }
+            for member_id in batch_ids:
+                connection.execute(
+                    """
+                    DELETE FROM care_manager_worklist
+                    WHERE tenant_id = ? AND member_id = ?
+                    """,
+                    (tenant_id, member_id),
+                )
+                member = members.get(member_id)
+                if (
+                    member is None
+                    or member["outreach_opt_out"] != "not_opted_out"
+                    or member["enrollment_status"] != "active"
+                    or not member["care_manager"]
+                ):
+                    continue
+                connection.execute(
+                    """
+                    INSERT INTO care_manager_worklist (
+                        tenant_id, care_manager, member_id, risk_priority, gap_count,
+                        last_contact_at, member_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        tenant_id,
+                        member["care_manager"],
+                        member_id,
+                        member["risk_tier"] or 0,
+                        len(member["open_gaps"]),
+                        member["last_contact_at"],
+                        json.dumps(
+                            self._redact_phone(member),
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                    ),
+                )
+
     @staticmethod
     def _redact_phone(member: dict[str, Any]) -> dict[str, Any]:
         if (
@@ -611,7 +739,7 @@ class MemberStore:
         return member
 
     def get_member(self, tenant_id: str, member_id: str) -> dict[str, Any] | None:
-        member = next((row for row in self._members(tenant_id) if row["mbr_id"] == member_id), None)
+        member = next(iter(self._members(tenant_id, [member_id])), None)
         return self._redact_phone(member) if member is not None else None
 
     def search_members(
@@ -626,22 +754,17 @@ class MemberStore:
         return [self._redact_phone(member) for member in members[offset : offset + limit]]
 
     def worklist(self, tenant_id: str, care_manager: str) -> list[dict[str, Any]]:
-        members = [
-            member
-            for member in self._members(tenant_id)
-            if member["care_manager"] == care_manager
-            and member["outreach_opt_out"] == "not_opted_out"
-            and member["enrollment_status"] == "active"
-        ]
-        return sorted(
-            members,
-            key=lambda member: (
-                -(member["risk_tier"] or 0),
-                -len(member["open_gaps"]),
-                member["last_contact_at"] or "",
-                member["mbr_id"],
-            ),
-        )
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT member_json
+                FROM care_manager_worklist
+                WHERE tenant_id = ? AND care_manager = ?
+                ORDER BY risk_priority DESC, gap_count DESC, last_contact_at, member_id
+                """,
+                (tenant_id, care_manager),
+            ).fetchall()
+        return [json.loads(row["member_json"]) for row in rows]
 
     def status(self, tenant_id: str) -> dict[str, Any]:
         with self._connect() as connection:

@@ -217,6 +217,13 @@ def test_recent_claims_are_tenant_scoped_idempotent_and_code_agnostic(tmp_path: 
     assert response.json()["phone"] is None
     assert other_tenant.json()["recent_claims"][0]["code"] == "FLU"
     assert unclaimed_tenant.json()["recent_claims"] == []
+    tenant_a_worklist = app_client.post(
+        "/v1/tenants/tenant-a/worklists/care-manager",
+        json={"care_manager": "CM-A"},
+    ).json()
+    assert next(
+        row for row in tenant_a_worklist if row["mbr_id"] == "SYN-M-664661"
+    )["recent_claims"][0]["code"] == "FLU"
     assert store.status("tenant-a")["claims_loaded"] == 4
     assert store.status("tenant-b")["claims_loaded"] == 4
     assert store.status("tenant-c")["claims_loaded"] == 0
@@ -275,6 +282,11 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
         "/v1/tenants/tenant-a/members/lookup",
         json={"mbr_id": "SYN-M-447152"},
     ).json()["last_contact_at"] == "2026-12-10T17:00:00Z"
+    refreshed_worklist = client.post(
+        "/v1/tenants/tenant-a/worklists/care-manager",
+        json={"care_manager": "CM-A"},
+    ).json()
+    assert refreshed_worklist[0]["last_contact_outcome"] == "synthetic-contact-result"
     assert store.status("tenant-a")["outcomes_loaded"] == 1
     assert store.status("tenant-b")["outcomes_loaded"] == 0
 
@@ -363,11 +375,17 @@ def test_worklist_suppresses_unknown_opt_out_and_non_active_members(tmp_path: Pa
     store.ingest_files("tenant-a", [page])
 
     worklist = store.worklist("tenant-a", "CM-A")
+    with store._connect() as connection:
+        materialized_count = connection.execute(
+            "SELECT COUNT(*) FROM care_manager_worklist WHERE tenant_id = ?",
+            ("tenant-a",),
+        ).fetchone()[0]
     assert [row["mbr_id"] for row in worklist] == [
         "SYN-M-447152",
         "SYN-M-165703",
         "SYN-M-194263",
     ]
+    assert materialized_count == 3
     assert store.get_member("tenant-a", "SYN-M-830434")["phone"] is None
     assert store.get_member("tenant-a", "SYN-M-810193")["outreach_opt_out"] == "unknown"
 

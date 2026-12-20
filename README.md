@@ -78,6 +78,11 @@ interpreting code meanings.
   records, members, outcomes, ingestion time, rejected rows, and data-quality
   issue count.
 
+Care-manager worklists are persisted in the indexed `care_manager_worklist`
+projection, not assembled by the worklist request. Snapshot, claim, and outcome
+changes refresh affected members in the same SQLite transaction. Existing
+databases are backfilled once when the projection is initialized.
+
 All member, claim, outcome, search, worklist, status, and ingestion operations
 require a tenant ID. `member_snapshots` uses composite primary key
 `(tenant_id, member_id, snapshot_date)` and stores a separate deterministic
