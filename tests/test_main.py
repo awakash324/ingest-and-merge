@@ -111,14 +111,26 @@ def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path)
     store.ingest_files("tenant-a", [page])
     client = TestClient(create_app(store))
 
-    looked_up = client.get("/v1/tenants/tenant-a/members/SYN-M-447152")
-    search = client.get("/v1/tenants/tenant-a/members", params={"care_manager": "CM-A"})
-    worklist = client.get("/v1/tenants/tenant-a/care-managers/CM-A/worklist")
-    missing = client.get("/v1/tenants/tenant-b/members/SYN-M-447152")
+    looked_up = client.post(
+        "/v1/tenants/tenant-a/members/lookup", json={"mbr_id": "SYN-M-447152"}
+    )
+    search = client.post(
+        "/v1/tenants/tenant-a/members/search",
+        json={"care_manager": "CM-A", "limit": 100, "offset": 0},
+    )
+    worklist = client.post(
+        "/v1/tenants/tenant-a/worklists/care-manager", json={"care_manager": "CM-A"}
+    )
+    missing = client.post(
+        "/v1/tenants/tenant-b/members/lookup", json={"mbr_id": "SYN-M-447152"}
+    )
     status = client.get("/v1/tenants/tenant-a/admin/status")
 
     assert looked_up.status_code == 200
     assert looked_up.json()["mbr_id"] == "SYN-M-447152"
+    assert "SYN-M-447152" not in str(looked_up.request.url)
+    assert "CM-A" not in str(search.request.url)
+    assert "CM-A" not in str(worklist.request.url)
     assert [row["mbr_id"] for row in search.json()["items"]] == ["SYN-M-447152"]
     assert [row["mbr_id"] for row in worklist.json()] == ["SYN-M-447152"]
     assert missing.status_code == 404
@@ -188,9 +200,15 @@ def test_recent_claims_are_tenant_scoped_idempotent_and_code_agnostic(tmp_path: 
     tenant_b_claims = store.ingest_claims("tenant-b", document)
     app_client = TestClient(create_app(store))
 
-    response = app_client.get("/v1/tenants/tenant-a/members/SYN-M-221211")
-    other_tenant = app_client.get("/v1/tenants/tenant-b/members/SYN-M-221211")
-    unclaimed_tenant = app_client.get("/v1/tenants/tenant-c/members/SYN-M-221211")
+    response = app_client.post(
+        "/v1/tenants/tenant-a/members/lookup", json={"mbr_id": "SYN-M-221211"}
+    )
+    other_tenant = app_client.post(
+        "/v1/tenants/tenant-b/members/lookup", json={"mbr_id": "SYN-M-221211"}
+    )
+    unclaimed_tenant = app_client.post(
+        "/v1/tenants/tenant-c/members/lookup", json={"mbr_id": "SYN-M-221211"}
+    )
 
     assert first["rows_inserted"] == 4
     assert second["rows_inserted"] == 0
@@ -227,8 +245,9 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
 
     created = client.post("/v1/tenants/tenant-a/outcomes", json=payload)
     repeated = client.post("/v1/tenants/tenant-a/outcomes", json=payload)
-    same_member_other_tenant = client.get(
-        "/v1/tenants/tenant-b/members/SYN-M-447152"
+    same_member_other_tenant = client.post(
+        "/v1/tenants/tenant-b/members/lookup",
+        json={"mbr_id": "SYN-M-447152"},
     )
     opted_out = client.post(
         "/v1/tenants/tenant-a/outcomes",
@@ -245,14 +264,16 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
 
     assert created.status_code == 201
     assert created.json()["inserted"] is True
+    assert payload["mbr_id"] not in str(created.request.url)
     assert repeated.status_code == 200
     assert repeated.json()["inserted"] is False
     assert same_member_other_tenant.json()["last_contact_outcome"] is None
     assert opted_out.status_code == 409
     assert unknown_opt_out.status_code == 409
     assert missing_member.status_code == 404
-    assert client.get(
-        "/v1/tenants/tenant-a/members/SYN-M-447152"
+    assert client.post(
+        "/v1/tenants/tenant-a/members/lookup",
+        json={"mbr_id": "SYN-M-447152"},
     ).json()["last_contact_at"] == "2026-12-10T17:00:00Z"
     assert store.status("tenant-a")["outcomes_loaded"] == 1
     assert store.status("tenant-b")["outcomes_loaded"] == 0

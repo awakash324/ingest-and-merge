@@ -64,11 +64,12 @@ interpreting code meanings.
 ## API
 
 - `GET /healthz` is a liveness check; `GET /readyz` checks database readiness.
-- `GET /v1/tenants/{tenant_id}/members/{mbr_id}` looks up a member.
-- `GET /v1/tenants/{tenant_id}/members?care_manager=...&limit=100&offset=0`
-  searches members, optionally filtered by care manager.
-- `GET /v1/tenants/{tenant_id}/care-managers/{care_manager}/worklist` returns the
-  care manager's outreach worklist.
+- `POST /v1/tenants/{tenant_id}/members/lookup` looks up a member; send `mbr_id`
+  in the JSON body.
+- `POST /v1/tenants/{tenant_id}/members/search` searches members; send
+  `care_manager`, `limit`, and `offset` in the JSON body.
+- `POST /v1/tenants/{tenant_id}/worklists/care-manager` returns the care
+  manager's worklist; send `care_manager` in the JSON body.
 - `POST /v1/tenants/{tenant_id}/outcomes` persists a local outcome using
   `mbr_id`, `last_contact_at`, and `last_contact_outcome`; it accepts writes
   only for a member in that tenant who is active and explicitly not opted out.
@@ -139,8 +140,9 @@ outcomes endpoint.
 
 Ingestion logs contain only fixed event names and aggregate counts; they do not
 include tenant IDs, member IDs, names, phone numbers, row values, or file paths.
-Disable HTTP access logs (`--no-access-log`) because request paths contain
-tenant/member identifiers. The status route is aggregate-only.
+Member IDs and care-manager filters are sent in request bodies, never URLs.
+Disable HTTP access logs (`--no-access-log`) in custom deployments as a defense
+in depth. The status route is aggregate-only.
 
 This is a test/demo service, not production PHI storage. It does not implement
 authentication/authorization, encryption-at-rest, retention controls, or a

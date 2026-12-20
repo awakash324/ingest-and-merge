@@ -1,9 +1,9 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ingest_and_merge.store import MemberStore
 
@@ -39,6 +39,20 @@ class MemberSearchResults(BaseModel):
     items: list[MemberRecord]
     limit: int
     offset: int
+
+
+class MemberLookupRequest(BaseModel):
+    mbr_id: str
+
+
+class MemberSearchRequest(BaseModel):
+    care_manager: str | None = None
+    limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
+
+
+class CareManagerWorklistRequest(BaseModel):
+    care_manager: str
 
 
 class OutcomeInput(BaseModel):
@@ -82,40 +96,42 @@ def create_app(store: MemberStore | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail="not ready")
         return {"status": "ready"}
 
-    @app.get(
-        "/v1/tenants/{tenant_id}/members/{member_id}",
+    @app.post(
+        "/v1/tenants/{tenant_id}/members/lookup",
         response_model=MemberRecord,
         tags=["members"],
     )
-    def get_member(tenant_id: str, member_id: str) -> dict[str, Any]:
-        record = get_store().get_member(tenant_id, member_id)
+    def get_member(
+        tenant_id: str, request: MemberLookupRequest
+    ) -> dict[str, Any]:
+        record = get_store().get_member(tenant_id, request.mbr_id)
         if record is None:
             raise HTTPException(status_code=404, detail="member not found")
         return record
 
-    @app.get(
-        "/v1/tenants/{tenant_id}/members",
+    @app.post(
+        "/v1/tenants/{tenant_id}/members/search",
         response_model=MemberSearchResults,
         tags=["members"],
     )
-    def search_members(
-        tenant_id: str,
-        care_manager: str | None = None,
-        limit: int = Query(default=100, ge=1, le=500),
-        offset: int = Query(default=0, ge=0),
-    ) -> dict[str, Any]:
+    def search_members(tenant_id: str, request: MemberSearchRequest) -> dict[str, Any]:
         items = get_store().search_members(
-            tenant_id, care_manager=care_manager, limit=limit, offset=offset
+            tenant_id,
+            care_manager=request.care_manager,
+            limit=request.limit,
+            offset=request.offset,
         )
-        return {"items": items, "limit": limit, "offset": offset}
+        return {"items": items, "limit": request.limit, "offset": request.offset}
 
-    @app.get(
-        "/v1/tenants/{tenant_id}/care-managers/{care_manager}/worklist",
+    @app.post(
+        "/v1/tenants/{tenant_id}/worklists/care-manager",
         response_model=list[MemberRecord],
         tags=["members"],
     )
-    def care_manager_worklist(tenant_id: str, care_manager: str) -> list[dict[str, Any]]:
-        return get_store().worklist(tenant_id, care_manager)
+    def care_manager_worklist(
+        tenant_id: str, request: CareManagerWorklistRequest
+    ) -> list[dict[str, Any]]:
+        return get_store().worklist(tenant_id, request.care_manager)
 
     @app.post(
         "/v1/tenants/{tenant_id}/outcomes",
