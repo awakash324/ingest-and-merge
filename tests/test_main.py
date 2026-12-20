@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -14,6 +15,7 @@ from ingest_and_merge.source import (
     ingest_recent_claims,
 )
 from ingest_and_merge.store import MemberStore
+from ingest_and_merge.utils import SafeJsonFormatter
 
 
 def member(
@@ -434,6 +436,29 @@ def test_phone_quality_flags_and_bad_rows_are_reported_without_phi_logs(
     assert "Member" not in captured.err
     assert "SYN-M-200454" not in captured.err
     assert "tenant-a" not in captured.err
+
+
+def test_safe_log_formatter_drops_message_arguments_and_unapproved_fields() -> None:
+    record = logging.LogRecord(
+        "ingest_and_merge",
+        logging.ERROR,
+        __file__,
+        1,
+        "failed for member %s",
+        ("SYN-M-447152",),
+        None,
+    )
+    record.tenant_id = "synthetic-tenant"
+    record.phone = "5550100"
+    record.rows_seen = 3
+
+    formatted = SafeJsonFormatter().format(record)
+
+    assert "SYN-M-447152" not in formatted
+    assert "synthetic-tenant" not in formatted
+    assert "5550100" not in formatted
+    assert '"event":"service_event"' in formatted
+    assert '"rows_seen":3' in formatted
 
 
 def test_missing_optional_member_fields_normalize_safely(tmp_path: Path) -> None:
