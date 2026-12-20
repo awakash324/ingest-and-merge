@@ -153,12 +153,17 @@ def _normalize_row(row: Any, snapshot_date: str) -> tuple[dict[str, Any], list[s
         quality_issues.append("invalid_phone")
     elif isinstance(phone, str):
         phone = phone.strip() or None
-        if phone is not None and (
-            PHONE_PATTERN.fullmatch(phone) is None
-            or not 8 <= sum(character.isdigit() for character in phone) <= 15
-        ):
-            phone = None
-            quality_issues.append("invalid_phone")
+        if phone is not None:
+            phone_digits = "".join(
+                character for character in phone if character.isdigit()
+            )
+            if (
+                PHONE_PATTERN.fullmatch(phone) is None
+                or len(phone_digits) != 10
+                or not phone_digits.strip("0")
+            ):
+                phone = None
+                quality_issues.append("invalid_phone")
     if contact_at is not None and date.fromisoformat(contact_at[:10]) > date.fromisoformat(snapshot_date):
         quality_issues.append("contact_after_snapshot_date")
 

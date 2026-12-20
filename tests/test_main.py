@@ -150,7 +150,7 @@ def test_supplied_synthetic_export_fixtures_seed_and_serve_records(
     assert metadata["pagination"]["page_size"] == 50
     assert member_result["rows_inserted"] == expected_members == 112
     assert member_result["rows_rejected"] == 0
-    assert member_result["quality_issues"] == 4
+    assert member_result["quality_issues"] == 6
     assert claim_result["rows_inserted"] == expected_claims == 4
     assert claim_result["rows_rejected"] == 0
     assert member_response.status_code == 200
@@ -652,6 +652,28 @@ def test_phone_quality_flags_and_bad_rows_are_reported_without_phi_logs(
     assert "Member" not in captured.err
     assert "SYN-M-200454" not in captured.err
     assert "tenant-a" not in captured.err
+
+
+def test_phone_requires_ten_nonzero_digits_and_flags_worklist_entries(
+    tmp_path: Path,
+) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(
+        tmp_path / "phone-quality.json",
+        [
+            member("SYN-M-200454", phone="(909) 555-0107"),
+            member("SYN-M-149868", phone="000-000-0000"),
+            member("SYN-M-830434", phone="55501001234"),
+        ],
+    )
+
+    store.ingest_files("tenant-a", [page])
+    worklist = {row["mbr_id"]: row for row in store.worklist("tenant-a", "CM-A")}
+
+    assert worklist["SYN-M-200454"]["phone"] == "(909) 555-0107"
+    for member_id in ("SYN-M-149868", "SYN-M-830434"):
+        assert worklist[member_id]["phone"] is None
+        assert worklist[member_id]["quality_issues"] == ["invalid_phone"]
 
 
 def test_safe_log_formatter_drops_message_arguments_and_unapproved_fields() -> None:

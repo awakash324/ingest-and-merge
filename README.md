@@ -203,8 +203,9 @@ order is an explicit demo default: higher risk tier first, then more open gaps,
 then oldest contact (null first), then member ID. Uncommon language codes are
 retained as provided; sex is never inferred from names. Malformed phone values
 are nulled and flagged as `invalid_phone` without rejecting otherwise valid
-rows; the demo phone check accepts 8–15 digits and flags the supplied 7-digit
-example. A contact after the snapshot is retained and flagged.
+rows; phone numbers must contain exactly 10 digits and cannot be all zeroes.
+The quality flag remains visible on worklist entries. A contact after the
+snapshot is retained and flagged.
 
 The source notes do not define a local outcomes payload schema, so this demo
 uses the source's existing `mbr_id`, `last_contact_at`, and
