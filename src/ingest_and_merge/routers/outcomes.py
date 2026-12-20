@@ -1,12 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
+from ingest_and_merge.auth import require_tenant_api_key
 from ingest_and_merge.dependencies import get_store
 from ingest_and_merge.schemas import OutcomeRequest, OutcomeResponse
 from ingest_and_merge.store import MemberStore
 
 
-router = APIRouter(prefix="/v1/tenants/{tenant_id}/outcomes", tags=["outcomes"])
+router = APIRouter(
+    prefix="/v1/tenants/{tenant_id}/outcomes",
+    tags=["outcomes"],
+    dependencies=[Depends(require_tenant_api_key)],
+)
 
 
 @router.post("", response_model=OutcomeResponse)
