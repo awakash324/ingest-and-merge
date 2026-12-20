@@ -42,8 +42,11 @@ responses are retried.
 Pages are committed as they arrive, so a failed run can safely restart at page
 1; stable content IDs make already imported rows no-ops. The source host,
 endpoint path, and authorization token are not built into the application.
-The API client is exercised with mocked transport in tests; no live source is
-contacted.
+`source.py` contains the HTTP client, pagination, retry, and rate-limit logic;
+`source_ingest.py` separately connects fetched pages to the store. File-based
+imports use the local JSON reader directly. API tests inject an in-memory
+transport instead of contacting a live source, while file-import tests run the
+real reader against temporary synthetic JSON pages.
 
 Each member file is one JSON page with `snapshot_date`, `page`, `page_size`,
 `total_pages`, `next_page`, and `data`. `mbr_id` is the required member-row
@@ -150,9 +153,10 @@ omit labels to avoid exposing tenant or member identifiers.
 
 `main.py` wires the application. API route handlers live in `routers/`,
 request/response models in `schemas.py`, and the request-scoped store dependency
-in `dependencies.py`. SQLite persistence stays in `store.py`; source-specific
-normalization rules live in `normalization.py`, separate from generic logging
-utilities in `utils.py`.
+in `dependencies.py`. SQLite persistence stays in `store.py`; external HTTP
+clients are in `source.py`, with ingestion orchestration in `source_ingest.py`.
+Source-data normalization rules live in `normalization.py`, separate from
+generic logging utilities in `utils.py`.
 
 ## Merge and quality rules
 

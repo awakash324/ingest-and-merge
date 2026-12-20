@@ -11,9 +11,8 @@ from ingest_and_merge.source import (
     MemberApiClient,
     RecentClaimsClient,
     SourceApiError,
-    ingest_from_api,
-    ingest_recent_claims,
 )
+from ingest_and_merge.source_ingest import ingest_from_api, ingest_recent_claims
 from ingest_and_merge.store import MemberStore
 from ingest_and_merge.utils import SafeJsonFormatter
 

@@ -9,7 +9,6 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from typing import Any
 
-from ingest_and_merge.store import MemberStore
 from ingest_and_merge.normalization import PAGE_FIELDS
 
 
@@ -227,35 +226,12 @@ def _validate_metadata(
     }
 
 
-def ingest_from_api(
-    store: MemberStore, tenant_id: str, client: MemberApiClient
-) -> dict[str, int]:
-    totals = {
-        "rows_seen": 0,
-        "rows_inserted": 0,
-        "rows_rejected": 0,
-        "quality_issues": 0,
-        "pages_processed": 0,
-    }
-    for document in client.pages():
-        result = store.ingest_pages(tenant_id, [document])
-        for key in totals:
-            totals[key] += result[key]
-    return totals
-
-
 class RecentClaimsClient(MemberApiClient):
     def fetch_claims_document(self) -> dict[str, Any]:
         document = self.fetch_document()
         if not isinstance(document.get("data"), list):
             raise SourceApiError("claims response has an invalid shape")
         return document
-
-
-def ingest_recent_claims(
-    store: MemberStore, tenant_id: str, client: RecentClaimsClient
-) -> dict[str, int]:
-    return store.ingest_claims(tenant_id, client.fetch_claims_document())
 
 
 def _parse_retry_after(value: str | None) -> float | None:
