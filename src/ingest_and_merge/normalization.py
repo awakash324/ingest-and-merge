@@ -16,7 +16,7 @@ OPT_OUT_VALUES = {
     "": "unknown",
 }
 ENROLLMENT_VALUES = {"active", "deceased", "pending"}
-PHONE_PATTERN = re.compile(r"^\+?[0-9][0-9 .()\-]*$")
+PHONE_PATTERN = re.compile(r"^\+?(?:\([0-9]{3}\)|[0-9])[0-9 .()\-]*$")
 
 
 def _text(value: Any) -> str | None:

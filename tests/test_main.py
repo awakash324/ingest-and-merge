@@ -75,7 +75,7 @@ def api_page(
     *,
     page: int,
     total_pages: int,
-    next_page: int | None,
+    next_page: int | str | None,
     snapshot_date: str = "2026-12-09",
 ) -> dict[str, Any]:
     return {
@@ -111,6 +111,57 @@ def test_metrics_are_aggregate_only_and_expose_ingest_counts(tmp_path: Path) -> 
     assert "ingest_and_merge_members 1" in response.text
     assert "tenant-private" not in response.text
     assert "SYN-M-447152" not in response.text
+
+
+def test_supplied_synthetic_export_fixtures_seed_and_serve_records(
+    tmp_path: Path,
+) -> None:
+    fixtures = Path(__file__).parent.parent / "examples" / "synthetic"
+    metadata = json.loads((fixtures / "metadata.json").read_text(encoding="utf-8"))
+    member_pages = [
+        fixtures / f"members_page_{page}.json" for page in (1, 2, 3)
+    ]
+    page_documents = [
+        json.loads(path.read_text(encoding="utf-8")) for path in member_pages
+    ]
+    claims_document = json.loads(
+        (fixtures / "recent_claims.json").read_text(encoding="utf-8")
+    )
+    store = MemberStore(tmp_path / "members.sqlite3")
+
+    member_result = store.ingest_files("tenant-demo", member_pages)
+    claim_result = store.ingest_claims("tenant-demo", claims_document)
+    client = TestClient(create_app(store))
+    member_response = client.post(
+        "/v1/tenants/tenant-demo/members/lookup",
+        json={"mbr_id": "SYN-M-165703"},
+    )
+    phone_response = client.post(
+        "/v1/tenants/tenant-demo/members/lookup",
+        json={"mbr_id": "SYN-M-447152"},
+    )
+    worklist_response = client.post(
+        "/v1/tenants/tenant-demo/worklists/care-manager",
+        json={"care_manager": "Alvarez R."},
+    )
+
+    expected_members = sum(len(page["data"]) for page in page_documents)
+    expected_claims = len(claims_document["data"])
+    assert metadata["pagination"]["page_size"] == 50
+    assert member_result["rows_inserted"] == expected_members == 112
+    assert member_result["rows_rejected"] == 0
+    assert member_result["quality_issues"] == 4
+    assert claim_result["rows_inserted"] == expected_claims == 4
+    assert claim_result["rows_rejected"] == 0
+    assert member_response.status_code == 200
+    assert [claim["code"] for claim in member_response.json()["recent_claims"]] == [
+        "AWV"
+    ]
+    assert phone_response.json()["phone"] == "(909) 555-0107"
+    assert "invalid_phone" not in phone_response.json()["quality_issues"]
+    assert "SYN-M-165703" in {
+        row["mbr_id"] for row in worklist_response.json()
+    }
 
 
 def test_rejected_rows_are_quarantined_and_merge_decisions_audited(
@@ -709,6 +760,73 @@ def test_source_client_follows_next_page_and_reruns_partial_fetch_idempotently(
     assert result["rows_inserted"] == 2
     assert result["pages_processed"] == 3
     assert store.status("tenant-a")["records_loaded"] == 3
+
+
+def test_source_client_follows_sample_next_page_urls(tmp_path: Path) -> None:
+    fixtures = Path(__file__).parent.parent / "examples" / "synthetic"
+    pages = {
+        page_number: json.loads(
+            (fixtures / f"members_page_{page_number}.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        for page_number in (1, 2, 3)
+    }
+    calls: list[str] = []
+
+    def transport(url: str, headers: dict[str, str], timeout: float) -> bytes:
+        parsed = urlsplit(url)
+        calls.append(url)
+        page = int(parse_qs(parsed.query)["page"][0])
+        return json.dumps(pages[page]).encode()
+
+    client = MemberApiClient(
+        "https://source.invalid",
+        "/v1/members",
+        transport=transport,
+        min_request_interval=0,
+    )
+    store = MemberStore(tmp_path / "members.sqlite3")
+
+    result = ingest_from_api(store, "tenant-demo", client)
+
+    assert calls == [
+        "https://source.invalid/v1/members?page=1",
+        "https://source.invalid/v1/members?page=2",
+        "https://source.invalid/v1/members?page=3",
+    ]
+    assert result["rows_inserted"] == 112
+    assert result["rows_rejected"] == 0
+    assert result["pages_processed"] == 3
+
+
+def test_source_client_rejects_cross_origin_next_page_links() -> None:
+    page = api_page(
+        [member("SYN-M-165703")],
+        page=1,
+        total_pages=2,
+        next_page="https://other.invalid/v1/members?page=2",
+    )
+    calls: list[str] = []
+
+    def transport(url: str, headers: dict[str, str], timeout: float) -> bytes:
+        calls.append(url)
+        return json.dumps(page).encode()
+
+    client = MemberApiClient(
+        "https://source.invalid",
+        "/v1/members",
+        token="synthetic-token",
+        transport=transport,
+        min_request_interval=0,
+    )
+
+    try:
+        list(client.pages())
+        raise AssertionError("cross-origin pagination must be rejected")
+    except SourceApiError as error:
+        assert str(error) == "source next-page link is invalid"
+    assert calls == ["https://source.invalid/v1/members?page=1"]
 
 
 def test_source_client_rejects_inconsistent_page_metadata(tmp_path: Path) -> None:

@@ -277,12 +277,21 @@ class MemberStore:
                         or isinstance(total_pages, bool)
                         or not isinstance(total_pages, int)
                         or total_pages < page
-                        or (next_page is not None and (
-                            isinstance(next_page, bool)
-                            or not isinstance(next_page, int)
-                            or next_page < 1
-                            or next_page > total_pages
-                        ))
+                        or (
+                            next_page is not None
+                            and (
+                                isinstance(next_page, bool)
+                                or (
+                                    isinstance(next_page, int)
+                                    and (next_page < 1 or next_page > total_pages)
+                                )
+                                or (
+                                    isinstance(next_page, str)
+                                    and not next_page.strip()
+                                )
+                                or not isinstance(next_page, (int, str))
+                            )
+                        )
                         or not isinstance(data, list)
                         or len(data) > page_size
                     ):

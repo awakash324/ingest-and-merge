@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from typing import Any
 
@@ -103,6 +103,7 @@ class MemberApiClient:
 
         self.base_url = urlunsplit((base.scheme, base.netloc, base.path.rstrip("/"), "", ""))
         self.endpoint_path = endpoint.path
+        self.endpoint_url = f"{self.base_url}{self.endpoint_path}"
         self.token = token
         self.timeout = timeout
         self.max_attempts = max_attempts
@@ -117,7 +118,7 @@ class MemberApiClient:
 
     def fetch_document(self, *, query: dict[str, Any] | None = None) -> dict[str, Any]:
         query_string = f"?{urlencode(query)}" if query else ""
-        url = f"{self.base_url}{self.endpoint_path}{query_string}"
+        url = f"{self.endpoint_url}{query_string}"
         headers = {"Accept": "application/json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
@@ -167,7 +168,36 @@ class MemberApiClient:
                 if visited != set(range(1, expected_total_pages + 1)):
                     raise SourceApiError("source pagination ended before all pages were fetched")
                 return
-            requested_page = next_page
+            if isinstance(next_page, str):
+                requested_page = self._page_number_from_link(
+                    next_page, requested_page, expected_total_pages
+                )
+            else:
+                requested_page = next_page
+
+    def _page_number_from_link(
+        self, next_page: str, current_page: int, total_pages: int
+    ) -> int:
+        candidate = urlsplit(urljoin(self.endpoint_url, next_page))
+        endpoint = urlsplit(self.endpoint_url)
+        if (
+            candidate.scheme != endpoint.scheme
+            or candidate.netloc != endpoint.netloc
+            or candidate.path != endpoint.path
+            or candidate.fragment
+        ):
+            raise SourceApiError("source next-page link is invalid")
+        query = parse_qs(candidate.query, keep_blank_values=True)
+        page_values = query.get("page", [])
+        if set(query) != {"page"} or len(page_values) != 1:
+            raise SourceApiError("source next-page link is invalid")
+        page_value = page_values[0]
+        if not page_value.isascii() or not page_value.isdecimal():
+            raise SourceApiError("source next-page link is invalid")
+        page = int(page_value)
+        if page <= current_page or page > total_pages:
+            raise SourceApiError("source next-page link is invalid")
+        return page
 
 
 def _validate_metadata(
@@ -200,12 +230,21 @@ def _validate_metadata(
         or page > total_pages
         or not isinstance(data, list)
         or len(data) > page_size
-        or (next_page is not None and (
-            isinstance(next_page, bool)
-            or not isinstance(next_page, int)
-            or next_page <= page
-            or next_page > total_pages
-        ))
+        or (
+            next_page is not None
+            and (
+                isinstance(next_page, bool)
+                or (
+                    isinstance(next_page, int)
+                    and (next_page <= page or next_page > total_pages)
+                )
+                or (
+                    isinstance(next_page, str)
+                    and not next_page.strip()
+                )
+                or not isinstance(next_page, (int, str))
+            )
+        )
         or (next_page is None and page != total_pages)
         or (expected_snapshot_date is not None and snapshot_date != expected_snapshot_date)
         or (expected_total_pages is not None and total_pages != expected_total_pages)

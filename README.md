@@ -21,6 +21,23 @@ choose another local file. Import supplied page responses directly with:
 python -m ingest_and_merge.ingest --tenant-id tenant-123 page-1.json page-2.json page-3.json
 ```
 
+For local endpoint testing, this repository includes the synthetic member,
+claims, and metadata responses supplied in the conversation. Load the sample
+members and claims with:
+
+```bash
+python -m ingest_and_merge.ingest \
+  --tenant-id tenant-demo \
+  --claims-file examples/synthetic/recent_claims.json \
+  examples/synthetic/members_page_1.json \
+  examples/synthetic/members_page_2.json \
+  examples/synthetic/members_page_3.json
+```
+
+The sample metadata's `.example` base URL is documentation only; it is not a
+live host and must not be contacted. The metadata file is not needed for local
+fixture ingestion.
+
 Fetching is disabled unless source settings are explicitly supplied. To import
 from an API, configure its base URL, endpoint path, and (if required) bearer
 token outside the code:
@@ -212,9 +229,9 @@ merge audit rows retain member identifiers and content hashes; these are
 database data, not log fields, and can contain PHI or member-linked information.
 They have no automated retention or purge policy. Do not expose this demo to
 untrusted networks or load production PHI. The five named source files were
-not present in the checkout or session Library; tests use synthetic/redacted
-values based on the provided schema and examples, and no data files are
-embedded in the repository.
+not available as downloadable attachments or in the session Library. The
+`examples/synthetic/` fixtures are the inline member, claims, and metadata
+sample responses supplied in the conversation; no live source was contacted.
 
 ## Docker
 
@@ -231,7 +248,9 @@ configure the platform's assigned `PORT` environment variable (the container
 uses it, defaulting to `8000` locally). Attach persistent storage at `/data`
 and set `MEMBER_STORE_PATH=/data/members.sqlite3`; otherwise the SQLite database
 may be lost when an instance is replaced. Configure `/healthz` as the health
-check path. Seed the hosted database with synthetic export pages before testing
-member APIs.
+check path. The image includes the synthetic examples; run the same importer
+command once from the deployed service's shell after deployment so the hosted
+database is seeded. Running it on a development machine would seed a different
+local database.
 
 Run tests with `pytest`.

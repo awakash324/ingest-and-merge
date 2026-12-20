@@ -1,0 +1,923 @@
+{
+  "snapshot_date": "2026-12-09",
+  "page": 1,
+  "page_size": 50,
+  "total_pages": 3,
+  "next_page": "/v1/members?page=2",
+  "data": [
+    {
+      "mbr_id": "SYN-M-183168",
+      "first_name": "Irene",
+      "last_name": "Dunmore",
+      "sex": "F",
+      "birth_year": 1962,
+      "preferred_language": "en",
+      "phone": "(909) 555-0136",
+      "care_manager": "Engström K.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-18T18:18:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-447152",
+      "first_name": "Francisco",
+      "last_name": "Dunmore",
+      "sex": "M",
+      "birth_year": 1943,
+      "preferred_language": "en",
+      "phone": "(909) 555-0107",
+      "care_manager": "Jackson D.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-12T16:31:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-221211",
+      "first_name": "Elizabeth",
+      "last_name": "Huang",
+      "sex": "M",
+      "birth_year": 1977,
+      "preferred_language": "en",
+      "phone": "5550100",
+      "care_manager": "Dube N.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "EED",
+        "GSD"
+      ],
+      "last_contact_at": "2026-08-23T17:29:00-06:00",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "yes",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-235955",
+      "first_name": "Darnell",
+      "last_name": "Galvan",
+      "sex": "F",
+      "birth_year": 1950,
+      "preferred_language": "es",
+      "phone": "(909) 555-0126",
+      "care_manager": "Engström K.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-149868",
+      "first_name": "Rosa",
+      "last_name": "Underhill",
+      "sex": "M",
+      "birth_year": 1966,
+      "preferred_language": "en",
+      "phone": "(909) 555-0134",
+      "care_manager": "Huang J.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": "2026-10-06T23:30:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "no",
+      "enrollment_status": "deceased"
+    },
+    {
+      "mbr_id": "SYN-M-051101",
+      "first_name": "Vernon",
+      "last_name": "Zamora",
+      "sex": "F",
+      "birth_year": 1965,
+      "preferred_language": "es",
+      "phone": "(909) 555-0194",
+      "care_manager": "Engström K.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-10-31T18:46:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-165703",
+      "first_name": "Lucia",
+      "last_name": "Fairweather",
+      "sex": "F",
+      "birth_year": 1944,
+      "preferred_language": "en",
+      "phone": "(909) 555-0122",
+      "care_manager": "Alvarez R.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-12-01T13:37:00-05:00",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-033805",
+      "first_name": "Dolores",
+      "last_name": "Ellsworth",
+      "sex": "F",
+      "birth_year": 1966,
+      "preferred_language": "es",
+      "phone": "(909) 555-0142",
+      "care_manager": "Dube N.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-19T18:57:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-510492",
+      "first_name": "Beatriz",
+      "last_name": "Fairweather",
+      "sex": "F",
+      "birth_year": 1949,
+      "preferred_language": "vi",
+      "phone": "(909) 555-0186",
+      "care_manager": "Jackson D.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-08-31T18:27:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-152503",
+      "first_name": "Robert",
+      "last_name": "Delacroix",
+      "sex": "F",
+      "birth_year": 1961,
+      "preferred_language": "en",
+      "phone": "(909) 555-0109",
+      "care_manager": "Alvarez R.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": "2026-10-24T18:35:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-326753",
+      "first_name": "Ophelia",
+      "last_name": "Huang",
+      "sex": "F",
+      "birth_year": 1975,
+      "preferred_language": "en",
+      "phone": "(909) 555-0132",
+      "care_manager": "Gomez L.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-11-08T20:03:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-880293",
+      "first_name": "Marisol",
+      "last_name": "Oyelaran",
+      "sex": "M",
+      "birth_year": 1963,
+      "preferred_language": "en",
+      "phone": "(909) 555-0125",
+      "care_manager": "Gomez L.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": "2026-12-06T18:00:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-189865",
+      "first_name": "Raymond",
+      "last_name": "Ortega",
+      "sex": "M",
+      "birth_year": 1969,
+      "preferred_language": "es",
+      "phone": "(909) 555-0120",
+      "care_manager": "Jackson D.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-08-23T23:25:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-931468",
+      "first_name": "Marisol",
+      "last_name": "Kowalczyk",
+      "sex": "M",
+      "birth_year": 1973,
+      "preferred_language": "en",
+      "phone": "(909) 555-0101",
+      "care_manager": "Alvarez R.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-249596",
+      "first_name": "Ophelia",
+      "last_name": "Lindgren",
+      "sex": "F",
+      "birth_year": 1952,
+      "preferred_language": "en",
+      "phone": "(909) 555-0143",
+      "care_manager": "Engström K.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-08-30T20:30:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-467953",
+      "first_name": "Rosa",
+      "last_name": "Ibarra",
+      "sex": "F",
+      "birth_year": 1944,
+      "preferred_language": "en",
+      "phone": "(909) 555-0199",
+      "care_manager": "Jackson D.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-12-04T18:49:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-308783",
+      "first_name": "Yolanda",
+      "last_name": "Bautista",
+      "sex": "M",
+      "birth_year": 1972,
+      "preferred_language": "en",
+      "phone": "(909) 555-0165",
+      "care_manager": "Gomez L.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": "2026-10-02T21:48:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-702216",
+      "first_name": "Celeste",
+      "last_name": "Ortega",
+      "sex": "M",
+      "birth_year": 1947,
+      "preferred_language": "en",
+      "phone": "(909) 555-0149",
+      "care_manager": "Gomez L.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-21T22:55:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-469849",
+      "first_name": "Margaret",
+      "last_name": "Ashby",
+      "sex": "F",
+      "birth_year": 1962,
+      "preferred_language": "en",
+      "phone": "(909) 555-0137",
+      "care_manager": "Engström K.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-815174",
+      "first_name": "Rosa",
+      "last_name": "Montalvo",
+      "sex": "F",
+      "birth_year": 1963,
+      "preferred_language": "en",
+      "phone": "(909) 555-0189",
+      "care_manager": "Gomez L.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-265555",
+      "first_name": "Ophelia",
+      "last_name": "Quinones",
+      "sex": "M",
+      "birth_year": 1957,
+      "preferred_language": "en",
+      "phone": "(909) 555-0181",
+      "care_manager": "Jackson D.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-969993",
+      "first_name": "Dolores",
+      "last_name": "Iverson",
+      "sex": "F",
+      "birth_year": 1960,
+      "preferred_language": "en",
+      "phone": "(909) 555-0188",
+      "care_manager": "Jackson D.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-07T23:42:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-185275",
+      "first_name": "Michael",
+      "last_name": "Nwosu",
+      "sex": "F",
+      "birth_year": 1978,
+      "preferred_language": "en",
+      "phone": "(909) 555-0180",
+      "care_manager": "Dube N.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-11-29T17:25:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-896775",
+      "first_name": "Harold",
+      "last_name": "Kimura",
+      "sex": "F",
+      "birth_year": 1951,
+      "preferred_language": "en",
+      "phone": "(909) 555-0165",
+      "care_manager": "Huang J.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "EED",
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-18T18:29:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "N",
+      "enrollment_status": "deceased"
+    },
+    {
+      "mbr_id": "SYN-M-249260",
+      "first_name": "Rosa",
+      "last_name": "Rasmussen",
+      "sex": "M",
+      "birth_year": 1969,
+      "preferred_language": "es",
+      "phone": "(909) 555-0124",
+      "care_manager": "Dube N.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-10-02T16:50:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-685449",
+      "first_name": "Hiroshi",
+      "last_name": "Abernathy",
+      "sex": "M",
+      "birth_year": 1949,
+      "preferred_language": "en",
+      "phone": "000-000-0000",
+      "care_manager": "Huang J.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-22T18:06:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-763654",
+      "first_name": "Michael",
+      "last_name": "Brightman",
+      "sex": "F",
+      "birth_year": 1971,
+      "preferred_language": "en",
+      "phone": "(909) 555-0180",
+      "care_manager": "Dube N.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-11-24T15:29:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-164421",
+      "first_name": "Francisco",
+      "last_name": "Gutierrez",
+      "sex": "M",
+      "birth_year": 1970,
+      "preferred_language": "es",
+      "phone": "(909) 555-0168",
+      "care_manager": "Gomez L.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-09-17T15:30:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-210172",
+      "first_name": "Francisco",
+      "last_name": "Rasmussen",
+      "sex": "M",
+      "birth_year": 1952,
+      "preferred_language": "en",
+      "phone": "(909) 555-0121",
+      "care_manager": "Huang J.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-22T11:56:00-06:00",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-105084",
+      "first_name": "Darnell",
+      "last_name": "Gutierrez",
+      "sex": "F",
+      "birth_year": 1968,
+      "preferred_language": "en",
+      "phone": "(909) 555-0124",
+      "care_manager": "Alvarez R.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": "2026-09-09T21:35:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-764798",
+      "first_name": "Guadalupe",
+      "last_name": "Yarbrough",
+      "sex": "M",
+      "birth_year": 1957,
+      "preferred_language": "en",
+      "phone": "(909) 555-0104",
+      "care_manager": "Dube N.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "yes",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-839652",
+      "first_name": "Esperanza",
+      "last_name": "Castellano",
+      "sex": "M",
+      "birth_year": 1965,
+      "preferred_language": "en",
+      "phone": "(909) 555-0110",
+      "care_manager": "Huang J.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-12-05T17:35:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-849117",
+      "first_name": "Michael",
+      "last_name": "Nwosu",
+      "sex": "M",
+      "birth_year": 1950,
+      "preferred_language": "en",
+      "phone": "(909) 555-0111",
+      "care_manager": "Engström K.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-02T11:18:00-06:00",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-871296",
+      "first_name": "Rosa",
+      "last_name": "Castellano",
+      "sex": "M",
+      "birth_year": 1962,
+      "preferred_language": "es",
+      "phone": "(909) 555-0130",
+      "care_manager": "Huang J.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-23T16:37:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-927559",
+      "first_name": "Beatriz",
+      "last_name": "Galvan",
+      "sex": "M",
+      "birth_year": 1963,
+      "preferred_language": "en",
+      "phone": "(909) 555-0190",
+      "care_manager": "Alvarez R.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD",
+        "EED"
+      ],
+      "last_contact_at": "2026-10-10T16:44:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-795970",
+      "first_name": "Dolores",
+      "last_name": "Kimura",
+      "sex": "M",
+      "birth_year": 1948,
+      "preferred_language": "es",
+      "phone": "(909) 555-0169",
+      "care_manager": "Dube N.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-04T20:18:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-772272",
+      "first_name": "Thanh",
+      "last_name": "Cordova",
+      "sex": "M",
+      "birth_year": 1946,
+      "preferred_language": "en",
+      "phone": "(909) 555-0176",
+      "care_manager": "Gomez L.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-08-14T23:08:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-205204",
+      "first_name": "Vernon",
+      "last_name": "Lindgren",
+      "sex": "M",
+      "birth_year": 1961,
+      "preferred_language": "en",
+      "phone": "(909) 555-0132",
+      "care_manager": "Engström K.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "EED",
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-09T17:09:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-928865",
+      "first_name": "Marisol",
+      "last_name": "Castellano",
+      "sex": "M",
+      "birth_year": 1948,
+      "preferred_language": "en",
+      "phone": "(909) 555-0121",
+      "care_manager": "Gomez L.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-07T15:50:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-023386",
+      "first_name": "Ophelia",
+      "last_name": "Nwosu",
+      "sex": "F",
+      "birth_year": 1954,
+      "preferred_language": "en",
+      "phone": "(909) 555-0113",
+      "care_manager": "Dube N.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-01T22:41:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-962840",
+      "first_name": "Rosa",
+      "last_name": "Gutierrez",
+      "sex": "F",
+      "birth_year": 1948,
+      "preferred_language": "en",
+      "phone": "(909) 555-0141",
+      "care_manager": "Jackson D.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-02T16:37:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-724776",
+      "first_name": "Mei-Ling",
+      "last_name": "Yarbrough",
+      "sex": "F",
+      "birth_year": 1952,
+      "preferred_language": "en",
+      "phone": "(909) 555-0100",
+      "care_manager": "Huang J.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-17T18:58:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-321546",
+      "first_name": "Elizabeth",
+      "last_name": "Saldana",
+      "sex": "F",
+      "birth_year": 1959,
+      "preferred_language": "en",
+      "phone": "(909) 555-0114",
+      "care_manager": "Engström K.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-383975",
+      "first_name": "Walter",
+      "last_name": "Jefferies",
+      "sex": "M",
+      "birth_year": 1971,
+      "preferred_language": "es",
+      "phone": "(909) 555-0161",
+      "care_manager": "Huang J.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED",
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-20T22:30:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-159964",
+      "first_name": "Elizabeth",
+      "last_name": "Lomeli",
+      "sex": "M",
+      "birth_year": 1955,
+      "preferred_language": "en",
+      "phone": "(909) 555-0173",
+      "care_manager": "Dube N.",
+      "risk_tier": 4,
+      "open_gaps": [
+        "EED"
+      ],
+      "last_contact_at": "2026-10-22T17:26:00-05:00",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-634729",
+      "first_name": "Mei-Ling",
+      "last_name": "Delacroix",
+      "sex": "F",
+      "birth_year": 1967,
+      "preferred_language": "es",
+      "phone": "(909) 555-0179",
+      "care_manager": "Huang J.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED",
+        "GSD"
+      ],
+      "last_contact_at": "2026-08-21T20:22:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "no",
+      "enrollment_status": "pending"
+    },
+    {
+      "mbr_id": "SYN-M-740794",
+      "first_name": "Guadalupe",
+      "last_name": "Lindgren",
+      "sex": "F",
+      "birth_year": 1979,
+      "preferred_language": "en",
+      "phone": "(909) 555-0153",
+      "care_manager": "Engström K.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-19T13:38:00-06:00",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "",
+      "enrollment_status": "deceased"
+    },
+    {
+      "mbr_id": "SYN-M-196833",
+      "first_name": "Kenji",
+      "last_name": "Brightman",
+      "sex": "F",
+      "birth_year": 1974,
+      "preferred_language": "en",
+      "phone": "(909) 555-0172",
+      "care_manager": "Alvarez R.",
+      "risk_tier": 1,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-25T21:30:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-271270",
+      "first_name": "Stanley",
+      "last_name": "Ibarra",
+      "sex": "F",
+      "birth_year": 1975,
+      "preferred_language": "en",
+      "phone": "(909) 555-0188",
+      "care_manager": "Huang J.",
+      "risk_tier": 2,
+      "open_gaps": [
+        "EED",
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-24T21:18:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "",
+      "enrollment_status": "pending"
+    },
+    {
+      "mbr_id": "SYN-M-011216",
+      "first_name": "Celeste",
+      "last_name": "Rasmussen",
+      "sex": "F",
+      "birth_year": 1972,
+      "preferred_language": "en",
+      "phone": "(909) 555-0181",
+      "care_manager": "Dube N.",
+      "risk_tier": 3,
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-11-09T17:57:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    }
+  ]
+}
