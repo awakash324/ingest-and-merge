@@ -64,6 +64,8 @@ interpreting code meanings.
 ## API
 
 - `GET /healthz` is a liveness check; `GET /readyz` checks database readiness.
+- `GET /metrics` exposes aggregate Prometheus text-format metrics. It has no
+  tenant, member, or care-manager labels.
 - `POST /v1/tenants/{tenant_id}/members/lookup` looks up a member; send `mbr_id`
   in the JSON body.
 - `POST /v1/tenants/{tenant_id}/members/search` searches members; send
@@ -101,6 +103,9 @@ curl -X POST http://localhost:8000/v1/tenants/tenant-demo/worklists/care-manager
 
 # Read tenant-specific ingestion status
 curl http://localhost:8000/v1/tenants/tenant-demo/admin/status
+
+# Scrape aggregate service metrics
+curl http://localhost:8000/metrics
 ```
 
 Care-manager worklists are persisted in the indexed `care_manager_worklist`
@@ -126,6 +131,20 @@ normalizes to not opted out. Blank opt-out markers are unknown and excluded;
 mean not opted out. Lookup redacts phone numbers for members who are opted out,
 have unknown opt-out status, or are not active. Search is tenant-scoped but
 includes all enrollment/opt-out statuses.
+
+Rejected source rows are quarantined in the tenant-scoped
+`dead_letter_rows` table with a reason code and source identity, so operators
+can inspect or replay them through controlled database tooling. The table
+preserves the original rejected row and can therefore contain PHI; it is not
+exposed by an HTTP endpoint. `merge_decisions` stores tenant-scoped decisions
+for accepted, duplicate, and conflicting snapshots and the selected latest
+profile/contact values, including reason codes and content hashes. These
+records are also not served over HTTP. Replays are idempotent for both tables.
+
+`/metrics` reports service-wide counters and gauges, including processed,
+inserted, rejected, and quality-flagged rows, stored snapshots/claims/outcomes,
+worklist entries, dead letters, and merge decisions. Metrics deliberately
+omit labels to avoid exposing tenant or member identifiers.
 
 ## Code structure
 
@@ -184,10 +203,14 @@ in depth. The status route is aggregate-only.
 
 This is a test/demo service, not production PHI storage. It does not implement
 authentication/authorization, encryption-at-rest, retention controls, or a
-clinical policy engine. Do not expose it to untrusted networks or load
-production PHI. The five named source files were not present in the checkout or
-session Library; tests use synthetic/redacted values based on the provided
-schema and examples, and no data files are embedded in the repository.
+clinical policy engine. Dead-letter rows preserve rejected source payloads, and
+merge audit rows retain member identifiers and content hashes; these are
+database data, not log fields, and can contain PHI or member-linked information.
+They have no automated retention or purge policy. Do not expose this demo to
+untrusted networks or load production PHI. The five named source files were
+not present in the checkout or session Library; tests use synthetic/redacted
+values based on the provided schema and examples, and no data files are
+embedded in the repository.
 
 ## Docker
 

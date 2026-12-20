@@ -4,6 +4,7 @@ from ingest_and_merge.routers import (
     admin_router,
     health_router,
     members_router,
+    metrics_router,
     outcomes_router,
     worklists_router,
 )
@@ -21,6 +22,7 @@ def create_app(store: MemberStore | None = None) -> FastAPI:
     for router in (
         health_router,
         members_router,
+        metrics_router,
         worklists_router,
         outcomes_router,
         admin_router,

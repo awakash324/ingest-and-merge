@@ -96,6 +96,120 @@ def test_health_and_readiness(tmp_path: Path) -> None:
     assert client.get("/readyz").json() == {"status": "ready"}
 
 
+def test_metrics_are_aggregate_only_and_expose_ingest_counts(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    store.ingest_pages(
+        "tenant-private",
+        [api_page([member("SYN-M-447152")], page=1, total_pages=1, next_page=None)],
+    )
+    client = TestClient(create_app(store))
+
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "ingest_and_merge_rows_inserted_total 1" in response.text
+    assert "ingest_and_merge_members 1" in response.text
+    assert "tenant-private" not in response.text
+    assert "SYN-M-447152" not in response.text
+
+
+def test_rejected_rows_are_quarantined_and_merge_decisions_audited(
+    tmp_path: Path, capsys: Any
+) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    first_page = api_page(
+        [
+            member(
+                "SYN-M-447152",
+                phone="5550100123",
+                contact_at="2026-12-10T12:00:00Z",
+                contact_outcome="synthetic-call",
+            )
+        ],
+        page=1,
+        total_pages=1,
+        next_page=None,
+    )
+    store.ingest_pages("tenant-a", [first_page])
+    store.ingest_pages("tenant-a", [first_page])
+    store.ingest_pages("tenant-a", [first_page])
+    conflicting_page = api_page(
+        [member("SYN-M-447152", risk=4, phone="5550100123")],
+        page=1,
+        total_pages=1,
+        next_page=None,
+    )
+    store.ingest_pages("tenant-a", [conflicting_page])
+    malformed_page = api_page(
+        [{"mbr_id": "", "first_name": "Synthetic"}],
+        page=1,
+        total_pages=1,
+        next_page=None,
+    )
+    store.ingest_pages("tenant-a", [malformed_page])
+    store.ingest_pages("tenant-a", [malformed_page])
+    captured = capsys.readouterr()
+
+    with store._connect() as connection:
+        dead_letters = connection.execute(
+            """
+            SELECT tenant_id, reason_code, payload_json
+            FROM dead_letter_rows ORDER BY reason_code, rejection_id
+            """
+        ).fetchall()
+        decisions = connection.execute(
+            """
+            SELECT decision_type, reason_code, incoming_hash, compared_hash, selected_hash
+            FROM merge_decisions WHERE tenant_id = ?
+            """,
+            ("tenant-a",),
+        ).fetchall()
+    duplicate_decisions = [
+        row for row in decisions if row["decision_type"] == "duplicate_snapshot_ignored"
+    ]
+    decision_types = {row["decision_type"] for row in decisions}
+    decision_reasons = {row["reason_code"] for row in decisions}
+
+    assert len(dead_letters) == 3
+    assert {row["tenant_id"] for row in dead_letters} == {"tenant-a"}
+    assert {row["reason_code"] for row in dead_letters} == {
+        "same_snapshot_conflict",
+        "missing_required_mbr_id",
+    }
+    assert any("SYN-M-447152" in row["payload_json"] for row in dead_letters)
+    assert {
+        "snapshot_accepted",
+        "profile_candidate_evaluated",
+        "contact_candidate_evaluated",
+        "duplicate_snapshot_ignored",
+        "snapshot_conflict",
+    } <= decision_types
+    assert {
+        "first_payload_for_snapshot_date",
+        "first_snapshot_selected",
+        "first_contact_selected",
+        "identical_snapshot_payload",
+        "same_date_payload_conflict",
+    } <= decision_reasons
+    assert len(duplicate_decisions) == 1
+    assert all(
+        row["incoming_hash"] is None or len(row["incoming_hash"]) == 64
+        for row in decisions
+    )
+    assert all(
+        row["compared_hash"] is None or len(row["compared_hash"]) == 64
+        for row in decisions
+    )
+    assert all(
+        row["selected_hash"] is None or len(row["selected_hash"]) == 64
+        for row in decisions
+    )
+    assert "SYN-M-447152" not in captured.out + captured.err
+    assert "5550100123" not in captured.out + captured.err
+    assert "Synthetic" not in captured.out + captured.err
+
+
 def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path) -> None:
     store = MemberStore(tmp_path / "members.sqlite3")
     page = write_page(
@@ -349,6 +463,17 @@ def test_tenant_isolation_and_latest_snapshot_vs_contact_event(tmp_path: Path) -
     store.ingest_files("tenant-a", [older])
 
     result = store.get_member("tenant-a", "SYN-M-221211")
+    with store._connect() as connection:
+        audit_reasons = {
+            (row["decision_type"], row["reason_code"])
+            for row in connection.execute(
+                """
+                SELECT decision_type, reason_code
+                FROM merge_decisions WHERE tenant_id = ?
+                """,
+                ("tenant-a",),
+            )
+        }
     assert result is not None
     assert result["care_manager"] == "CM-NEW"
     assert result["last_contact_at"] == "2026-12-15T15:00:00.000000+00:00"
@@ -356,6 +481,8 @@ def test_tenant_isolation_and_latest_snapshot_vs_contact_event(tmp_path: Path) -
     assert result["phone"] is None
     assert result["quality_issues"] == ["contact_after_snapshot_date", "invalid_phone"]
     assert store.get_member("tenant-b", "SYN-M-221211") is None
+    assert ("profile_candidate_evaluated", "existing_newer_snapshot") in audit_reasons
+    assert ("contact_candidate_evaluated", "incoming_newer_contact") in audit_reasons
 
 
 def test_worklist_suppresses_unknown_opt_out_and_non_active_members(tmp_path: Path) -> None:

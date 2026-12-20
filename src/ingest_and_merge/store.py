@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 from ingest_and_merge.normalization import (
     PAGE_FIELDS,
@@ -89,6 +89,42 @@ class MemberStore:
                     reason_code TEXT NOT NULL,
                     PRIMARY KEY (tenant_id, rejection_id)
                 )
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS dead_letter_rows (
+                    tenant_id TEXT NOT NULL,
+                    rejection_id TEXT NOT NULL,
+                    source_identity TEXT NOT NULL,
+                    row_index INTEGER NOT NULL,
+                    reason_code TEXT NOT NULL,
+                    payload_json TEXT NOT NULL,
+                    received_at TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, rejection_id)
+                )
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS dead_letter_rows_tenant_time
+                    ON dead_letter_rows (tenant_id, received_at DESC)
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS merge_decisions (
+                    decision_id TEXT NOT NULL,
+                    tenant_id TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    decision_type TEXT NOT NULL,
+                    snapshot_date TEXT,
+                    event_time TEXT,
+                    incoming_hash TEXT,
+                    compared_hash TEXT,
+                    selected_hash TEXT,
+                    reason_code TEXT NOT NULL,
+                    decided_at TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, decision_id)
+                )
+                """,
+                """
+                CREATE INDEX IF NOT EXISTS merge_decisions_member_time
+                    ON merge_decisions (tenant_id, member_id, decided_at DESC)
                 """,
                 """
                 CREATE TABLE IF NOT EXISTS member_claims (
@@ -292,6 +328,15 @@ class MemberStore:
                     ).fetchone()
                     if snapshot_conflict:
                         rows_rejected += 1
+                        self._record_merge_decision(
+                            connection,
+                            tenant_id=tenant_id,
+                            member_id=member_id,
+                            decision_type="snapshot_conflict_rejected",
+                            snapshot_date=snapshot_date,
+                            incoming_hash=payload_hash,
+                            reason_code="snapshot_key_already_conflicted",
+                        )
                         self._record_rejection(
                             connection,
                             tenant_id,
@@ -311,6 +356,17 @@ class MemberStore:
                     ).fetchone()
                     if existing:
                         if existing["payload_hash"] == payload_hash:
+                            self._record_merge_decision(
+                                connection,
+                                tenant_id=tenant_id,
+                                member_id=member_id,
+                                decision_type="duplicate_snapshot_ignored",
+                                snapshot_date=snapshot_date,
+                                incoming_hash=payload_hash,
+                                compared_hash=existing["payload_hash"],
+                                selected_hash=existing["payload_hash"],
+                                reason_code="identical_snapshot_payload",
+                            )
                             continue
                         snapshot_key = (tenant_id, member_id, snapshot_date)
                         if snapshot_key in inserted_keys_this_batch:
@@ -335,6 +391,16 @@ class MemberStore:
                             """,
                             (tenant_id, member_id, snapshot_date),
                         )
+                        self._record_merge_decision(
+                            connection,
+                            tenant_id=tenant_id,
+                            member_id=member_id,
+                            decision_type="snapshot_conflict",
+                            snapshot_date=snapshot_date,
+                            incoming_hash=payload_hash,
+                            compared_hash=existing["payload_hash"],
+                            reason_code="same_date_payload_conflict",
+                        )
                         self._record_rejection(
                             connection,
                             tenant_id,
@@ -353,6 +419,85 @@ class MemberStore:
                         )
                         rows_rejected += 1
                         continue
+
+                    previous_profile = connection.execute(
+                        """
+                        SELECT snapshot_date, payload_hash
+                        FROM member_snapshots
+                        WHERE tenant_id = ? AND member_id = ?
+                        ORDER BY snapshot_date DESC LIMIT 1
+                        """,
+                        (tenant_id, member_id),
+                    ).fetchone()
+                    profile_selected = (
+                        previous_profile is None
+                        or snapshot_date > previous_profile["snapshot_date"]
+                    )
+                    self._record_merge_decision(
+                        connection,
+                        tenant_id=tenant_id,
+                        member_id=member_id,
+                        decision_type="profile_candidate_evaluated",
+                        snapshot_date=snapshot_date,
+                        incoming_hash=payload_hash,
+                        compared_hash=(
+                            previous_profile["payload_hash"] if previous_profile else None
+                        ),
+                        selected_hash=(
+                            payload_hash
+                            if profile_selected
+                            else previous_profile["payload_hash"]
+                        ),
+                        reason_code=(
+                            "first_snapshot_selected"
+                            if previous_profile is None
+                            else "incoming_newer_snapshot"
+                            if profile_selected
+                            else "existing_newer_snapshot"
+                        ),
+                    )
+                    contact_at = normalized["last_contact_at"]
+                    if contact_at is not None:
+                        previous_contact = self._latest_contact_event(
+                            connection, tenant_id, member_id
+                        )
+                        contact_selected = (
+                            previous_contact is None
+                            or (contact_at, payload_hash)
+                            > (
+                                previous_contact["event_time"],
+                                previous_contact["event_hash"],
+                            )
+                        )
+                        if previous_contact is None:
+                            contact_reason = "first_contact_selected"
+                        elif contact_at > previous_contact["event_time"]:
+                            contact_reason = "incoming_newer_contact"
+                        elif contact_at < previous_contact["event_time"]:
+                            contact_reason = "existing_newer_contact"
+                        elif contact_selected:
+                            contact_reason = "incoming_hash_tiebreak_won"
+                        else:
+                            contact_reason = "existing_hash_tiebreak_won"
+                        self._record_merge_decision(
+                            connection,
+                            tenant_id=tenant_id,
+                            member_id=member_id,
+                            decision_type="contact_candidate_evaluated",
+                            event_time=contact_at,
+                            incoming_hash=payload_hash,
+                            compared_hash=(
+                                previous_contact["event_hash"]
+                                if previous_contact
+                                else None
+                            ),
+                            selected_hash=(
+                                payload_hash
+                                if contact_selected
+                                else previous_contact["event_hash"]
+                            ),
+                            reason_code=contact_reason,
+                        )
 
                     connection.execute(
                         """
@@ -373,6 +518,16 @@ class MemberStore:
                     inserted_keys_this_batch.add((tenant_id, member_id, snapshot_date))
                     changed_member_ids.add(member_id)
                     quality_issues += len(row_issues)
+                    self._record_merge_decision(
+                        connection,
+                        tenant_id=tenant_id,
+                        member_id=member_id,
+                        decision_type="snapshot_accepted",
+                        snapshot_date=snapshot_date,
+                        incoming_hash=payload_hash,
+                        selected_hash=payload_hash,
+                        reason_code="first_payload_for_snapshot_date",
+                    )
 
             self._refresh_worklist(connection, tenant_id, changed_member_ids)
             completed_at = datetime.now(timezone.utc).isoformat()
@@ -431,6 +586,95 @@ class MemberStore:
             """,
             (rejection_id, tenant_id, reason_code),
         )
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO dead_letter_rows (
+                tenant_id, rejection_id, source_identity, row_index,
+                reason_code, payload_json, received_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                tenant_id,
+                rejection_id,
+                page_identity,
+                row_index,
+                reason_code,
+                raw_json,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    @staticmethod
+    def _record_merge_decision(
+        connection: sqlite3.Connection,
+        *,
+        tenant_id: str,
+        member_id: str,
+        decision_type: str,
+        reason_code: str,
+        snapshot_date: str | None = None,
+        event_time: str | None = None,
+        incoming_hash: str | None = None,
+        compared_hash: str | None = None,
+        selected_hash: str | None = None,
+    ) -> None:
+        decision = {
+            "tenant_id": tenant_id,
+            "member_id": member_id,
+            "decision_type": decision_type,
+            "snapshot_date": snapshot_date,
+            "event_time": event_time,
+            "incoming_hash": incoming_hash,
+            "compared_hash": compared_hash,
+            "selected_hash": selected_hash,
+            "reason_code": reason_code,
+        }
+        decision_id = hashlib.sha256(
+            json.dumps(decision, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO merge_decisions (
+                decision_id, tenant_id, member_id, decision_type, snapshot_date,
+                event_time, incoming_hash, compared_hash, selected_hash,
+                reason_code, decided_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                decision_id,
+                tenant_id,
+                member_id,
+                decision_type,
+                snapshot_date,
+                event_time,
+                incoming_hash,
+                compared_hash,
+                selected_hash,
+                reason_code,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+    @staticmethod
+    def _latest_contact_event(
+        connection: sqlite3.Connection, tenant_id: str, member_id: str
+    ) -> sqlite3.Row | None:
+        return connection.execute(
+            """
+            SELECT event_time, event_hash FROM (
+                SELECT contact_at AS event_time, payload_hash AS event_hash
+                FROM member_snapshots
+                WHERE tenant_id = ? AND member_id = ? AND contact_at IS NOT NULL
+                UNION ALL
+                SELECT occurred_at AS event_time, outcome_id AS event_hash
+                FROM member_outcomes
+                WHERE tenant_id = ? AND member_id = ?
+            )
+            ORDER BY event_time DESC, event_hash DESC
+            LIMIT 1
+            """,
+            (tenant_id, member_id, tenant_id, member_id),
+        ).fetchone()
 
     def ingest_claims(self, tenant_id: str, document: Any) -> dict[str, int]:
         tenant_id = tenant_id.strip()
@@ -557,6 +801,9 @@ class MemberStore:
                 or member["enrollment_status"] != "active"
             ):
                 raise PermissionError("outreach suppressed by member status or opt-out")
+            previous_contact = self._latest_contact_event(
+                connection, tenant_id, member_id
+            )
             cursor = connection.execute(
                 """
                 INSERT OR IGNORE INTO member_outcomes (
@@ -566,6 +813,41 @@ class MemberStore:
                 (outcome_id, tenant_id, member_id, occurred_at, outcome),
             )
             if cursor.rowcount:
+                contact_selected = (
+                    previous_contact is None
+                    or (occurred_at, outcome_id)
+                    > (
+                        previous_contact["event_time"],
+                        previous_contact["event_hash"],
+                    )
+                )
+                if previous_contact is None:
+                    contact_reason = "first_contact_selected"
+                elif occurred_at > previous_contact["event_time"]:
+                    contact_reason = "incoming_newer_contact"
+                elif occurred_at < previous_contact["event_time"]:
+                    contact_reason = "existing_newer_contact"
+                elif contact_selected:
+                    contact_reason = "incoming_hash_tiebreak_won"
+                else:
+                    contact_reason = "existing_hash_tiebreak_won"
+                self._record_merge_decision(
+                    connection,
+                    tenant_id=tenant_id,
+                    member_id=member_id,
+                    decision_type="contact_candidate_evaluated",
+                    event_time=occurred_at,
+                    incoming_hash=outcome_id,
+                    compared_hash=(
+                        previous_contact["event_hash"] if previous_contact else None
+                    ),
+                    selected_hash=(
+                        outcome_id
+                        if contact_selected
+                        else previous_contact["event_hash"]
+                    ),
+                    reason_code=contact_reason,
+                )
                 self._refresh_worklist(connection, tenant_id, {member_id})
         inserted = cursor.rowcount == 1
         if inserted:
@@ -691,6 +973,72 @@ class MemberStore:
                 member["mbr_id"]: member
                 for member in self._members(tenant_id, batch_ids, connection)
             }
+            placeholders = ",".join("?" for _ in batch_ids)
+            member_parameters = [tenant_id, *batch_ids]
+            profile_rows = connection.execute(
+                f"""
+                SELECT member_id, snapshot_date, payload_hash
+                FROM member_snapshots
+                WHERE tenant_id = ? AND member_id IN ({placeholders})
+                ORDER BY member_id, snapshot_date DESC
+                """,
+                member_parameters,
+            ).fetchall()
+            latest_profiles: dict[str, sqlite3.Row] = {}
+            for row in profile_rows:
+                latest_profiles.setdefault(row["member_id"], row)
+
+            contact_rows = connection.execute(
+                f"""
+                SELECT member_id, contact_at AS event_time, payload_hash AS event_hash
+                FROM member_snapshots
+                WHERE tenant_id = ? AND member_id IN ({placeholders})
+                  AND contact_at IS NOT NULL
+                UNION ALL
+                SELECT member_id, occurred_at AS event_time, outcome_id AS event_hash
+                FROM member_outcomes
+                WHERE tenant_id = ? AND member_id IN ({placeholders})
+                ORDER BY member_id, event_time DESC, event_hash DESC
+                """,
+                [tenant_id, *batch_ids, tenant_id, *batch_ids],
+            ).fetchall()
+            latest_contacts: dict[str, sqlite3.Row] = {}
+            tied_contacts: set[str] = set()
+            for row in contact_rows:
+                member_id = row["member_id"]
+                selected = latest_contacts.setdefault(member_id, row)
+                if (
+                    row["event_time"] == selected["event_time"]
+                    and row["event_hash"] != selected["event_hash"]
+                ):
+                    tied_contacts.add(member_id)
+            for member_id in batch_ids:
+                profile = latest_profiles.get(member_id)
+                if profile is not None:
+                    self._record_merge_decision(
+                        connection,
+                        tenant_id=tenant_id,
+                        member_id=member_id,
+                        decision_type="profile_snapshot_selected",
+                        snapshot_date=profile["snapshot_date"],
+                        selected_hash=profile["payload_hash"],
+                        reason_code="newest_snapshot_date",
+                    )
+                contact = latest_contacts.get(member_id)
+                if contact is not None:
+                    self._record_merge_decision(
+                        connection,
+                        tenant_id=tenant_id,
+                        member_id=member_id,
+                        decision_type="contact_event_selected",
+                        event_time=contact["event_time"],
+                        selected_hash=contact["event_hash"],
+                        reason_code=(
+                            "newest_timestamp_hash_tiebreak"
+                            if member_id in tied_contacts
+                            else "newest_contact_timestamp"
+                        ),
+                    )
             for member_id in batch_ids:
                 connection.execute(
                     """
@@ -819,4 +1167,54 @@ class MemberStore:
             "last_ingest_rejected_rows": latest["rows_rejected"] if latest else 0,
             "rejected_rows": rejected,
             "quality_issues": quality_issues,
+        }
+
+    def metrics(self) -> dict[str, int]:
+        with self._connect() as connection:
+            batch_metrics = connection.execute(
+                """
+                SELECT
+                    COUNT(*) AS batches,
+                    COALESCE(SUM(rows_seen), 0) AS rows_seen,
+                    COALESCE(SUM(rows_inserted), 0) AS rows_inserted,
+                    COALESCE(SUM(rows_rejected), 0) AS rows_rejected,
+                    COALESCE(SUM(quality_issues), 0) AS quality_issues
+                FROM ingest_batches
+                """
+            ).fetchone()
+            counts = {
+                "member_snapshots": connection.execute(
+                    "SELECT COUNT(*) FROM member_snapshots"
+                ).fetchone()[0],
+                "members": connection.execute(
+                    """
+                    SELECT COUNT(*) FROM (
+                        SELECT tenant_id, member_id
+                        FROM member_snapshots GROUP BY tenant_id, member_id
+                    )
+                    """
+                ).fetchone()[0],
+                "claims": connection.execute(
+                    "SELECT COUNT(*) FROM member_claims"
+                ).fetchone()[0],
+                "outcomes": connection.execute(
+                    "SELECT COUNT(*) FROM member_outcomes"
+                ).fetchone()[0],
+                "worklist_members": connection.execute(
+                    "SELECT COUNT(*) FROM care_manager_worklist"
+                ).fetchone()[0],
+                "dead_letter_rows": connection.execute(
+                    "SELECT COUNT(*) FROM dead_letter_rows"
+                ).fetchone()[0],
+                "merge_decisions": connection.execute(
+                    "SELECT COUNT(*) FROM merge_decisions"
+                ).fetchone()[0],
+            }
+        return {
+            "ingest_batches_total": batch_metrics["batches"],
+            "rows_seen_total": batch_metrics["rows_seen"],
+            "rows_inserted_total": batch_metrics["rows_inserted"],
+            "rows_rejected_total": batch_metrics["rows_rejected"],
+            "quality_issues_total": batch_metrics["quality_issues"],
+            **counts,
         }
