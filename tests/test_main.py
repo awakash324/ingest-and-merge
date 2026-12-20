@@ -258,15 +258,22 @@ def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
 
 def test_ingestion_is_idempotent_and_status_tracks_unique_rows(tmp_path: Path) -> None:
     store = MemberStore(tmp_path / "members.sqlite3")
-    page = write_page(tmp_path / "page1.json", [member("SYN-M-447152")])
+    tenant_a_page = write_page(
+        tmp_path / "page1.json", [member("SYN-M-447152", risk=2)]
+    )
+    tenant_b_page = write_page(
+        tmp_path / "tenant-b-page.json", [member("SYN-M-447152", risk=4)]
+    )
 
-    first = store.ingest_files("tenant-a", [page])
-    second = store.ingest_files("tenant-a", [page])
-    isolated_tenant = store.ingest_files("tenant-b", [page])
+    first = store.ingest_files("tenant-a", [tenant_a_page])
+    second = store.ingest_files("tenant-a", [tenant_a_page])
+    isolated_tenant = store.ingest_files("tenant-b", [tenant_b_page])
 
     assert first["rows_inserted"] == 1
     assert second["rows_inserted"] == 0
     assert isolated_tenant["rows_inserted"] == 1
+    assert store.get_member("tenant-a", "SYN-M-447152")["risk_tier"] == 2
+    assert store.get_member("tenant-b", "SYN-M-447152")["risk_tier"] == 4
     assert store.status("tenant-a")["records_loaded"] == 1
     assert store.status("tenant-a")["members_loaded"] == 1
     assert store.status("tenant-a")["rejected_rows"] == 0
@@ -303,7 +310,8 @@ def test_tenant_isolation_and_latest_snapshot_vs_contact_event(tmp_path: Path) -
         ],
         snapshot_date="2026-12-10",
     )
-    store.ingest_files("tenant-a", [newer, older])
+    store.ingest_files("tenant-a", [newer])
+    store.ingest_files("tenant-a", [older])
 
     result = store.get_member("tenant-a", "SYN-M-221211")
     assert result is not None
@@ -360,24 +368,36 @@ def test_worklist_uses_risk_gap_count_oldest_contact_then_member_id(tmp_path: Pa
     ]
 
 
-def test_conflicting_same_date_records_have_stable_order_independent_winner(tmp_path: Path) -> None:
-    rows = [
-        member("SYN-M-221211", manager="CM-A", risk=1),
-        member("SYN-M-221211", manager="CM-Z", risk=4),
-    ]
+def test_same_date_conflicts_are_rejected_independent_of_arrival_order(tmp_path: Path) -> None:
+    first_row = member("SYN-M-221211", manager="CM-A", risk=1)
+    conflicting_row = member("SYN-M-221211", manager="CM-Z", risk=4)
     first_store = MemberStore(tmp_path / "first.sqlite3")
     second_store = MemberStore(tmp_path / "second.sqlite3")
-    first_store.ingest_files(
-        "tenant-a", [write_page(tmp_path / "forward.json", rows, snapshot_date="2026-12-09")]
+    forward_first = write_page(
+        tmp_path / "forward-first.json", [first_row], snapshot_date="2026-12-09"
     )
-    second_store.ingest_files(
-        "tenant-a",
-        [write_page(tmp_path / "reverse.json", list(reversed(rows)), snapshot_date="2026-12-09")],
+    forward_conflict = write_page(
+        tmp_path / "forward-conflict.json", [conflicting_row], snapshot_date="2026-12-09"
+    )
+    reverse_first = write_page(
+        tmp_path / "reverse-first.json", [conflicting_row], snapshot_date="2026-12-09"
+    )
+    reverse_conflict = write_page(
+        tmp_path / "reverse-conflict.json", [first_row], snapshot_date="2026-12-09"
     )
 
-    first = first_store.get_member("tenant-a", "SYN-M-221211")
-    second = second_store.get_member("tenant-a", "SYN-M-221211")
-    assert first == second
+    first_store.ingest_files("tenant-a", [forward_first])
+    forward_result = first_store.ingest_files("tenant-a", [forward_conflict])
+    second_store.ingest_files("tenant-a", [reverse_first])
+    reverse_result = second_store.ingest_files("tenant-a", [reverse_conflict])
+
+    assert forward_result["rows_rejected"] == reverse_result["rows_rejected"] == 1
+    assert first_store.get_member("tenant-a", "SYN-M-221211") is None
+    assert second_store.get_member("tenant-a", "SYN-M-221211") is None
+    assert first_store.status("tenant-a")["records_loaded"] == 0
+    assert second_store.status("tenant-a")["records_loaded"] == 0
+    assert first_store.status("tenant-a")["rejected_rows"] == 2
+    assert second_store.status("tenant-a")["rejected_rows"] == 2
 
 
 def test_phone_quality_flags_and_bad_rows_are_reported_without_phi_logs(

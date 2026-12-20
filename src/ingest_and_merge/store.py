@@ -212,18 +212,26 @@ class MemberStore:
             statements = (
                 """
                 CREATE TABLE IF NOT EXISTS member_snapshots (
-                    event_id TEXT NOT NULL,
                     tenant_id TEXT NOT NULL,
                     member_id TEXT NOT NULL,
                     snapshot_date TEXT NOT NULL,
+                    payload_hash TEXT NOT NULL,
                     contact_at TEXT,
                     record_json TEXT NOT NULL,
-                    PRIMARY KEY (tenant_id, event_id)
+                    PRIMARY KEY (tenant_id, member_id, snapshot_date)
                 )
                 """,
                 """
                 CREATE INDEX IF NOT EXISTS member_snapshots_lookup
-                    ON member_snapshots (tenant_id, member_id, snapshot_date DESC, event_id DESC)
+                    ON member_snapshots (tenant_id, member_id, snapshot_date DESC)
+                """,
+                """
+                CREATE TABLE IF NOT EXISTS member_snapshot_conflicts (
+                    tenant_id TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    snapshot_date TEXT NOT NULL,
+                    PRIMARY KEY (tenant_id, member_id, snapshot_date)
+                )
                 """,
                 """
                 CREATE TABLE IF NOT EXISTS ingest_batches (
@@ -306,6 +314,7 @@ class MemberStore:
             raise ValueError("tenant_id must not be empty")
         page_list = list(documents)
         rows_seen = rows_inserted = rows_rejected = quality_issues = 0
+        inserted_keys_this_batch: set[tuple[str, str, str]] = set()
         with self._connect() as connection:
             for document in page_list:
                 if not isinstance(document, dict) or set(document) != PAGE_FIELDS:
@@ -379,26 +388,96 @@ class MemberStore:
                         )
                         continue
                     serialized = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
-                    event_id = hashlib.sha256(
-                        f"{snapshot_date}\0{serialized}".encode("utf-8")
-                    ).hexdigest()
-                    cursor = connection.execute(
+                    payload_hash = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+                    member_id = normalized["mbr_id"]
+                    snapshot_conflict = connection.execute(
                         """
-                        INSERT OR IGNORE INTO member_snapshots (
-                            event_id, tenant_id, member_id, snapshot_date, contact_at, record_json
+                        SELECT 1 FROM member_snapshot_conflicts
+                        WHERE tenant_id = ? AND member_id = ? AND snapshot_date = ?
+                        """,
+                        (tenant_id, member_id, snapshot_date),
+                    ).fetchone()
+                    if snapshot_conflict:
+                        rows_rejected += 1
+                        self._record_rejection(
+                            connection,
+                            tenant_id,
+                            f"{snapshot_date}:{page}",
+                            row_index,
+                            source_row,
+                            "same_snapshot_conflict",
+                        )
+                        continue
+
+                    existing = connection.execute(
+                        """
+                        SELECT payload_hash, record_json FROM member_snapshots
+                        WHERE tenant_id = ? AND member_id = ? AND snapshot_date = ?
+                        """,
+                        (tenant_id, member_id, snapshot_date),
+                    ).fetchone()
+                    if existing:
+                        if existing["payload_hash"] == payload_hash:
+                            continue
+                        snapshot_key = (tenant_id, member_id, snapshot_date)
+                        if snapshot_key in inserted_keys_this_batch:
+                            rows_inserted -= 1
+                            quality_issues -= len(
+                                json.loads(existing["record_json"])["quality_issues"]
+                            )
+                            inserted_keys_this_batch.remove(snapshot_key)
+                        connection.execute(
+                            """
+                            DELETE FROM member_snapshots
+                            WHERE tenant_id = ? AND member_id = ? AND snapshot_date = ?
+                            """,
+                            (tenant_id, member_id, snapshot_date),
+                        )
+                        connection.execute(
+                            """
+                            INSERT OR IGNORE INTO member_snapshot_conflicts (
+                                tenant_id, member_id, snapshot_date
+                            ) VALUES (?, ?, ?)
+                            """,
+                            (tenant_id, member_id, snapshot_date),
+                        )
+                        self._record_rejection(
+                            connection,
+                            tenant_id,
+                            f"{snapshot_date}:conflict",
+                            -1,
+                            json.loads(existing["record_json"]),
+                            "same_snapshot_conflict",
+                        )
+                        self._record_rejection(
+                            connection,
+                            tenant_id,
+                            f"{snapshot_date}:{page}",
+                            row_index,
+                            source_row,
+                            "same_snapshot_conflict",
+                        )
+                        rows_rejected += 1
+                        continue
+
+                    connection.execute(
+                        """
+                        INSERT INTO member_snapshots (
+                            tenant_id, member_id, snapshot_date, payload_hash, contact_at, record_json
                         ) VALUES (?, ?, ?, ?, ?, ?)
                         """,
                         (
-                            event_id,
                             tenant_id,
-                            normalized["mbr_id"],
+                            member_id,
                             snapshot_date,
+                            payload_hash,
                             normalized["last_contact_at"],
                             serialized,
                         ),
                     )
-                    rows_inserted += cursor.rowcount
-                    quality_issues += cursor.rowcount * len(row_issues)
+                    rows_inserted += 1
+                    inserted_keys_this_batch.add((tenant_id, member_id, snapshot_date))
+                    quality_issues += len(row_issues)
 
             completed_at = datetime.now(timezone.utc).isoformat()
             connection.execute(
@@ -637,10 +716,10 @@ class MemberStore:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT member_id, snapshot_date, event_id, contact_at, record_json
+                SELECT member_id, snapshot_date, payload_hash, contact_at, record_json
                 FROM member_snapshots
                 WHERE tenant_id = ?
-                ORDER BY member_id, snapshot_date DESC, event_id DESC
+                ORDER BY member_id, snapshot_date DESC
                 """,
                 (tenant_id,),
             ).fetchall()
@@ -658,7 +737,7 @@ class MemberStore:
             contact_candidates = [
                 (
                     snapshot["contact_at"],
-                    snapshot["event_id"],
+                    snapshot["payload_hash"],
                     json.loads(snapshot["record_json"])["last_contact_outcome"],
                     json.loads(snapshot["record_json"])["quality_issues"],
                 )

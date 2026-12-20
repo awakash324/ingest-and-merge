@@ -77,13 +77,15 @@ interpreting code meanings.
 
 All member, claim, outcome, search, worklist, status, and ingestion operations
 require a tenant ID. `member_snapshots` uses composite primary key
-`(tenant_id, event_id)`;
-`event_id` is a deterministic hash of the snapshot date and normalized record.
-The logical member identity is `(tenant_id, mbr_id)`, while multiple snapshot
-events are retained for event-time merging. Claims and local outcomes also use
-tenant-scoped keys and tenant-filtered queries. Claims are associated by
-`mbr_id` within the same tenant, returned newest-received first, and their
-codes/notes are preserved without assigning clinical meaning.
+`(tenant_id, member_id, snapshot_date)` and stores a separate deterministic
+`payload_hash`. The logical member identity is `(tenant_id, mbr_id)`; a member
+can have one accepted snapshot per date. Re-importing the same key and payload
+is a no-op. A different payload at the same key is rejected and tombstones
+that snapshot key, so neither arrival order nor a later replay picks a winner.
+Claims and local outcomes also use tenant-scoped keys and tenant-filtered
+queries. Claims are associated by `mbr_id` within the same tenant, returned
+newest-received first, and their codes/notes are preserved without assigning
+clinical meaning.
 
 The worklist includes only active members whose opt-out marker explicitly
 normalizes to not opted out. Blank opt-out markers are unknown and excluded;
@@ -101,7 +103,8 @@ All timestamps must include a timezone and are normalized to UTC. A contact
 later than its snapshot is retained and flagged as
 `contact_after_snapshot_date`; it does not change profile ordering. If two
 different records tie on snapshot or contact time, the lexicographically
-greatest stable SHA-256 content ID wins, independent of file arrival order.
+greatest stable SHA-256 payload hash wins for contact events, independent of
+file arrival order. Snapshot-date conflicts are rejected as described above.
 Exact repeated content is ignored.
 
 The metadata notes define `risk_tier` as stratification and `open_gaps` as gaps
