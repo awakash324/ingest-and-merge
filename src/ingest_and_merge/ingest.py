@@ -11,7 +11,8 @@ from ingest_and_merge.source import (
     ingest_from_api,
     ingest_recent_claims,
 )
-from ingest_and_merge.store import MemberStore, logger
+from ingest_and_merge.store import MemberStore
+from ingest_and_merge.utils import logger
 
 
 def main() -> int:
