@@ -1,12 +1,516 @@
+import json
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
 from fastapi.testclient import TestClient
 
-from ingest_and_merge.main import app
+from ingest_and_merge.main import create_app
+from ingest_and_merge.source import (
+    MemberApiClient,
+    RecentClaimsClient,
+    SourceApiError,
+    ingest_from_api,
+    ingest_recent_claims,
+)
+from ingest_and_merge.store import MemberStore
 
-client = TestClient(app)
+
+def member(
+    mbr_id: str,
+    *,
+    manager: str = "CM-A",
+    risk: int = 2,
+    gaps: list[str] | None = None,
+    opt_out: Any = "N",
+    status: str = "active",
+    phone: str | None = None,
+    contact_at: str | None = None,
+    contact_outcome: str | None = None,
+    language: str = "ht",
+) -> dict[str, Any]:
+    return {
+        "mbr_id": mbr_id,
+        "first_name": None,
+        "last_name": None,
+        "sex": None,
+        "birth_year": None,
+        "preferred_language": language,
+        "phone": phone,
+        "care_manager": manager,
+        "risk_tier": risk,
+        "open_gaps": gaps or [],
+        "last_contact_at": contact_at,
+        "last_contact_outcome": contact_outcome,
+        "outreach_opt_out": opt_out,
+        "enrollment_status": status,
+    }
 
 
-def test_health_check() -> None:
-    response = client.get("/health")
+def write_page(
+    path: Path,
+    rows: list[dict[str, Any]],
+    *,
+    snapshot_date: str = "2026-12-09",
+    page: int = 1,
+    page_size: int | None = None,
+    total_pages: int = 1,
+    next_page: int | None = None,
+) -> Path:
+    document = {
+        "snapshot_date": snapshot_date,
+        "page": page,
+        "page_size": page_size if page_size is not None else len(rows),
+        "total_pages": total_pages,
+        "next_page": next_page,
+        "data": rows,
+    }
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+
+def api_page(
+    rows: list[dict[str, Any]],
+    *,
+    page: int,
+    total_pages: int,
+    next_page: int | None,
+    snapshot_date: str = "2026-12-09",
+) -> dict[str, Any]:
+    return {
+        "snapshot_date": snapshot_date,
+        "page": page,
+        "page_size": 50,
+        "total_pages": total_pages,
+        "next_page": next_page,
+        "data": rows,
+    }
+
+
+def test_health_and_readiness(tmp_path: Path) -> None:
+    client = TestClient(create_app(MemberStore(tmp_path / "members.sqlite3")))
+
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/readyz").json() == {"status": "ready"}
+
+
+def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(
+        tmp_path / "api-page.json",
+        [
+            member("SYN-M-447152", manager="CM-A", risk=4, gaps=["GSD"]),
+            member("SYN-M-221211", manager="CM-B", risk=3, opt_out="Y"),
+        ],
+        page=1,
+        total_pages=3,
+        next_page=2,
+    )
+    store.ingest_files("tenant-a", [page])
+    client = TestClient(create_app(store))
+
+    looked_up = client.get("/v1/tenants/tenant-a/members/SYN-M-447152")
+    search = client.get("/v1/tenants/tenant-a/members", params={"care_manager": "CM-A"})
+    worklist = client.get("/v1/tenants/tenant-a/care-managers/CM-A/worklist")
+    missing = client.get("/v1/tenants/tenant-b/members/SYN-M-447152")
+    status = client.get("/v1/tenants/tenant-a/admin/status")
+
+    assert looked_up.status_code == 200
+    assert looked_up.json()["mbr_id"] == "SYN-M-447152"
+    assert [row["mbr_id"] for row in search.json()["items"]] == ["SYN-M-447152"]
+    assert [row["mbr_id"] for row in worklist.json()] == ["SYN-M-447152"]
+    assert missing.status_code == 404
+    assert status.json()["records_loaded"] == 2
+    assert client.get("/v1/tenants/tenant-b/admin/status").json()["records_loaded"] == 0
+    assert "first_name" not in status.json()
+
+
+def test_recent_claims_are_tenant_scoped_idempotent_and_code_agnostic(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    members_page = write_page(
+        tmp_path / "member-page.json",
+        [
+            member("SYN-M-221211", opt_out="yes", phone="5550100"),
+            member("SYN-M-664661"),
+        ],
+    )
+    store.ingest_files("tenant-a", [members_page])
+    store.ingest_files("tenant-b", [members_page])
+    store.ingest_files("tenant-c", [members_page])
+    document = {
+        "data": [
+            {
+                "mbr_id": "SYN-M-165703",
+                "code": "AWV",
+                "service_date": "2026-12-01",
+                "received_date": "2026-12-02",
+                "note": None,
+            },
+            {
+                "mbr_id": "SYN-M-194263",
+                "code": "AWV",
+                "service_date": "2026-12-03",
+                "received_date": "2026-12-04",
+                "note": None,
+            },
+            {
+                "mbr_id": "SYN-M-221211",
+                "code": "FLU",
+                "service_date": "2026-12-05",
+                "received_date": "2026-12-06",
+                "note": None,
+            },
+            {
+                "mbr_id": "SYN-M-664661",
+                "code": "FLU",
+                "service_date": "2026-12-07",
+                "received_date": "2026-12-08",
+                "note": None,
+            },
+        ]
+    }
+
+    def transport(url: str, headers: dict[str, str], timeout: float) -> bytes:
+        assert urlsplit(url).path == "/configured/recent-claims"
+        assert "page" not in parse_qs(urlsplit(url).query)
+        return json.dumps(document).encode()
+
+    client = RecentClaimsClient(
+        "https://source.invalid",
+        "/configured/recent-claims",
+        transport=transport,
+        min_request_interval=0,
+    )
+    first = ingest_recent_claims(store, "tenant-a", client)
+    second = ingest_recent_claims(store, "tenant-a", client)
+    tenant_b_claims = store.ingest_claims("tenant-b", document)
+    app_client = TestClient(create_app(store))
+
+    response = app_client.get("/v1/tenants/tenant-a/members/SYN-M-221211")
+    other_tenant = app_client.get("/v1/tenants/tenant-b/members/SYN-M-221211")
+    unclaimed_tenant = app_client.get("/v1/tenants/tenant-c/members/SYN-M-221211")
+
+    assert first["rows_inserted"] == 4
+    assert second["rows_inserted"] == 0
+    assert tenant_b_claims["rows_inserted"] == 4
+    assert response.json()["recent_claims"][0]["code"] == "FLU"
+    assert response.json()["phone"] is None
+    assert other_tenant.json()["recent_claims"][0]["code"] == "FLU"
+    assert unclaimed_tenant.json()["recent_claims"] == []
+    assert store.status("tenant-a")["claims_loaded"] == 4
+    assert store.status("tenant-b")["claims_loaded"] == 4
+    assert store.status("tenant-c")["claims_loaded"] == 0
+
+
+def test_local_outcomes_are_idempotent_tenant_scoped_and_consent_gated(
+    tmp_path: Path,
+) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(
+        tmp_path / "outcome-members.json",
+        [
+            member("SYN-M-447152", risk=4),
+            member("SYN-M-830434", opt_out="TRUE"),
+            member("SYN-M-810193", opt_out=""),
+        ],
+    )
+    store.ingest_files("tenant-a", [page])
+    store.ingest_files("tenant-b", [page])
+    client = TestClient(create_app(store))
+    payload = {
+        "mbr_id": "SYN-M-447152",
+        "last_contact_at": "2026-12-10T12:00:00-05:00",
+        "last_contact_outcome": "synthetic-contact-result",
+    }
+
+    created = client.post("/v1/tenants/tenant-a/outcomes", json=payload)
+    repeated = client.post("/v1/tenants/tenant-a/outcomes", json=payload)
+    same_member_other_tenant = client.get(
+        "/v1/tenants/tenant-b/members/SYN-M-447152"
+    )
+    opted_out = client.post(
+        "/v1/tenants/tenant-a/outcomes",
+        json={**payload, "mbr_id": "SYN-M-830434"},
+    )
+    unknown_opt_out = client.post(
+        "/v1/tenants/tenant-a/outcomes",
+        json={**payload, "mbr_id": "SYN-M-810193"},
+    )
+    missing_member = client.post(
+        "/v1/tenants/tenant-b/outcomes",
+        json={**payload, "mbr_id": "SYN-M-999999"},
+    )
+
+    assert created.status_code == 201
+    assert created.json()["inserted"] is True
+    assert repeated.status_code == 200
+    assert repeated.json()["inserted"] is False
+    assert same_member_other_tenant.json()["last_contact_outcome"] is None
+    assert opted_out.status_code == 409
+    assert unknown_opt_out.status_code == 409
+    assert missing_member.status_code == 404
+    assert client.get(
+        "/v1/tenants/tenant-a/members/SYN-M-447152"
+    ).json()["last_contact_at"] == "2026-12-10T17:00:00Z"
+    assert store.status("tenant-a")["outcomes_loaded"] == 1
+    assert store.status("tenant-b")["outcomes_loaded"] == 0
+
+
+def test_ingestion_is_idempotent_and_status_tracks_unique_rows(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(tmp_path / "page1.json", [member("SYN-M-447152")])
+
+    first = store.ingest_files("tenant-a", [page])
+    second = store.ingest_files("tenant-a", [page])
+    isolated_tenant = store.ingest_files("tenant-b", [page])
+
+    assert first["rows_inserted"] == 1
+    assert second["rows_inserted"] == 0
+    assert isolated_tenant["rows_inserted"] == 1
+    assert store.status("tenant-a")["records_loaded"] == 1
+    assert store.status("tenant-a")["members_loaded"] == 1
+    assert store.status("tenant-a")["rejected_rows"] == 0
+    assert store.status("tenant-b")["records_loaded"] == 1
+
+
+def test_tenant_isolation_and_latest_snapshot_vs_contact_event(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    older = write_page(
+        tmp_path / "older.json",
+        [
+            member(
+                "SYN-M-221211",
+                manager="CM-OLD",
+                contact_at="2026-12-15T10:00:00-05:00",
+                contact_outcome=None,
+                opt_out="yes",
+                phone="5550100",
+            )
+        ],
+        snapshot_date="2026-12-09",
+    )
+    newer = write_page(
+        tmp_path / "newer.json",
+        [
+            member(
+                "SYN-M-221211",
+                manager="CM-NEW",
+                contact_at="2026-12-08T10:00:00-05:00",
+                contact_outcome=None,
+                opt_out="yes",
+                phone="5550100",
+            )
+        ],
+        snapshot_date="2026-12-10",
+    )
+    store.ingest_files("tenant-a", [newer, older])
+
+    result = store.get_member("tenant-a", "SYN-M-221211")
+    assert result is not None
+    assert result["care_manager"] == "CM-NEW"
+    assert result["last_contact_at"] == "2026-12-15T15:00:00.000000+00:00"
+    assert result["last_contact_outcome"] is None
+    assert result["phone"] is None
+    assert result["quality_issues"] == ["contact_after_snapshot_date", "invalid_phone"]
+    assert store.get_member("tenant-b", "SYN-M-221211") is None
+
+
+def test_worklist_suppresses_unknown_opt_out_and_non_active_members(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(
+        tmp_path / "worklist.json",
+        [
+            member("SYN-M-447152", risk=4, gaps=["GSD", "EED"], opt_out="N"),
+            member("SYN-M-830434", risk=4, gaps=["GSD"], opt_out="TRUE"),
+            member("SYN-M-221211", risk=3, gaps=["EED"], opt_out="Y", phone="5550100"),
+            member("SYN-M-810193", risk=4, gaps=["GSD"], opt_out="", contact_at="2026-12-15T10:00:00Z"),
+            member("SYN-M-149868", risk=4, gaps=["GSD"], opt_out="0", status="deceased"),
+            member("SYN-M-165703", risk=3, gaps=["GSD"], opt_out="no", contact_at="2026-12-01T10:00:00Z"),
+            member("SYN-M-194263", risk=3, gaps=["GSD"], opt_out=0, contact_at="2026-12-02T10:00:00Z"),
+        ],
+    )
+    store.ingest_files("tenant-a", [page])
+
+    worklist = store.worklist("tenant-a", "CM-A")
+    assert [row["mbr_id"] for row in worklist] == [
+        "SYN-M-447152",
+        "SYN-M-165703",
+        "SYN-M-194263",
+    ]
+    assert store.get_member("tenant-a", "SYN-M-830434")["phone"] is None
+    assert store.get_member("tenant-a", "SYN-M-810193")["outreach_opt_out"] == "unknown"
+
+
+def test_worklist_uses_risk_gap_count_oldest_contact_then_member_id(tmp_path: Path) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(
+        tmp_path / "ordered.json",
+        [
+            member("SYN-M-165703", risk=4, gaps=["GSD"], contact_at="2026-11-01T00:00:00Z"),
+            member("SYN-M-194263", risk=4, gaps=["GSD", "EED"], contact_at="2026-12-01T00:00:00Z"),
+            member("SYN-M-447152", risk=4, gaps=["GSD", "EED"], contact_at=None),
+        ],
+    )
+    store.ingest_files("tenant-a", [page])
+
+    assert [row["mbr_id"] for row in store.worklist("tenant-a", "CM-A")] == [
+        "SYN-M-447152",
+        "SYN-M-194263",
+        "SYN-M-165703",
+    ]
+
+
+def test_conflicting_same_date_records_have_stable_order_independent_winner(tmp_path: Path) -> None:
+    rows = [
+        member("SYN-M-221211", manager="CM-A", risk=1),
+        member("SYN-M-221211", manager="CM-Z", risk=4),
+    ]
+    first_store = MemberStore(tmp_path / "first.sqlite3")
+    second_store = MemberStore(tmp_path / "second.sqlite3")
+    first_store.ingest_files(
+        "tenant-a", [write_page(tmp_path / "forward.json", rows, snapshot_date="2026-12-09")]
+    )
+    second_store.ingest_files(
+        "tenant-a",
+        [write_page(tmp_path / "reverse.json", list(reversed(rows)), snapshot_date="2026-12-09")],
+    )
+
+    first = first_store.get_member("tenant-a", "SYN-M-221211")
+    second = second_store.get_member("tenant-a", "SYN-M-221211")
+    assert first == second
+
+
+def test_phone_quality_flags_and_bad_rows_are_reported_without_phi_logs(
+    tmp_path: Path, capsys: Any
+) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    valid_bad_phone = member("SYN-M-200454", phone="N/A", language="ht")
+    valid_language = member("SYN-M-149868", language="zh", status="deceased")
+    malformed = member("SYN-M-830434", phone="5550100", language="zh")
+    malformed["risk_tier"] = 9
+    page = write_page(tmp_path / "quality.json", [valid_bad_phone, valid_language, malformed])
+
+    result = store.ingest_files("tenant-a", [page])
+    repeated = store.ingest_files("tenant-a", [page])
+    captured = capsys.readouterr()
+
+    assert result["rows_inserted"] == 2
+    assert result["rows_rejected"] == 1
+    assert repeated["rows_rejected"] == 1
+    assert store.status("tenant-a")["rejected_rows"] == 1
+    record = store.get_member("tenant-a", "SYN-M-200454")
+    assert record is not None
+    assert record["phone"] is None
+    assert record["preferred_language"] == "ht"
+    assert record["quality_issues"] == ["invalid_phone"]
+    chinese_language = store.get_member("tenant-a", "SYN-M-149868")
+    assert chinese_language is not None
+    assert chinese_language["preferred_language"] == "zh"
+    assert "Member" not in captured.err
+    assert "SYN-M-200454" not in captured.err
+    assert "tenant-a" not in captured.err
+
+
+def test_source_client_follows_next_page_and_reruns_partial_fetch_idempotently(
+    tmp_path: Path,
+) -> None:
+    pages = {
+        1: api_page([member("SYN-M-165703")], page=1, total_pages=3, next_page=2),
+        2: api_page([member("SYN-M-194263")], page=2, total_pages=3, next_page=3),
+        3: api_page([member("SYN-M-664661")], page=3, total_pages=3, next_page=None),
+    }
+    calls: list[int] = []
+    fail_page_two = True
+
+    def transport(url: str, headers: dict[str, str], timeout: float) -> bytes:
+        nonlocal fail_page_two
+        parsed = urlsplit(url)
+        assert parsed.path == "/api/custom/member-feed"
+        assert headers["Authorization"] == "Bearer synthetic-token"
+        assert timeout == 2.0
+        page = int(parse_qs(parsed.query)["page"][0])
+        calls.append(page)
+        if page == 2 and fail_page_two:
+            raise SourceApiError("temporary outage", retryable=True)
+        return json.dumps(pages[page]).encode()
+
+    store = MemberStore(tmp_path / "members.sqlite3")
+    client = MemberApiClient(
+        "https://source.invalid/api",
+        "/custom/member-feed",
+        token="synthetic-token",
+        timeout=2.0,
+        max_attempts=2,
+        transport=transport,
+    )
+    try:
+        ingest_from_api(store, "tenant-a", client)
+        raise AssertionError("first fetch should fail after exhausting retries")
+    except SourceApiError:
+        pass
+
+    assert store.status("tenant-a")["records_loaded"] == 1
+    fail_page_two = False
+    result = ingest_from_api(store, "tenant-a", client)
+
+    assert calls == [1, 2, 2, 1, 2, 3]
+    assert result["rows_inserted"] == 2
+    assert result["pages_processed"] == 3
+    assert store.status("tenant-a")["records_loaded"] == 3
+
+
+def test_source_client_rejects_inconsistent_page_metadata(tmp_path: Path) -> None:
+    pages = {
+        1: api_page([member("SYN-M-810193")], page=1, total_pages=2, next_page=2),
+        2: api_page(
+            [member("SYN-M-221211")],
+            page=2,
+            total_pages=2,
+            next_page=None,
+            snapshot_date="2026-12-10",
+        ),
+    }
+
+    def transport(url: str, headers: dict[str, str], timeout: float) -> bytes:
+        page = int(parse_qs(urlsplit(url).query)["page"][0])
+        return json.dumps(pages[page]).encode()
+
+    store = MemberStore(tmp_path / "metadata.sqlite3")
+    client = MemberApiClient(
+        "https://source.invalid", "/configured/path", transport=transport
+    )
+
+    try:
+        ingest_from_api(store, "tenant-a", client)
+        raise AssertionError("inconsistent snapshot dates must fail")
+    except SourceApiError as error:
+        assert str(error) == "source page metadata is inconsistent"
+    assert store.status("tenant-a")["records_loaded"] == 1
+
+
+def test_source_client_honors_retry_after_from_mocked_response() -> None:
+    sleeps: list[float] = []
+    responses = iter(
+        [
+            SourceApiError("rate limited", retryable=True, retry_after=2.5),
+            json.dumps(
+                api_page([member("SYN-M-447152")], page=1, total_pages=1, next_page=None)
+            ).encode(),
+        ]
+    )
+
+    def transport(url: str, headers: dict[str, str], timeout: float) -> bytes:
+        response = next(responses)
+        if isinstance(response, SourceApiError):
+            raise response
+        return response
+
+    client = MemberApiClient(
+        "https://source.invalid",
+        "/configured/path",
+        transport=transport,
+        min_request_interval=0,
+        sleeper=sleeps.append,
+    )
+    assert client.fetch_page(1)["page"] == 1
+    assert sleeps == [2.5]

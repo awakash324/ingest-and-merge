@@ -1,22 +1,157 @@
-# ingest-and-merge
+# Member export demo service
 
-A FastAPI service for ingest-and-merge workflows.
+A tenant-scoped test/demo FastAPI service that imports paginated member JSON and
+recent claims into a persistent local SQLite store. It provides member lookup,
+care-manager search/worklists, consent-gated local outcome persistence, health
+checks, and tenant-specific ingestion status.
 
 ## Run locally
-
-Create and activate a virtual environment, then install the project:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
-uvicorn ingest_and_merge.main:app --reload
+uvicorn ingest_and_merge.main:app --reload --no-access-log
 ```
 
-The health endpoint is available at [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health). Interactive API documentation is at `/docs`.
-
-Run tests with:
+By default, the database is `data/members.sqlite3`. Set `MEMBER_STORE_PATH` to
+choose another local file. Import supplied page responses directly with:
 
 ```bash
-pytest
+python -m ingest_and_merge.ingest --tenant-id tenant-123 page-1.json page-2.json page-3.json
 ```
+
+Fetching is disabled unless source settings are explicitly supplied. To import
+from an API, configure its base URL, endpoint path, and (if required) bearer
+token outside the code:
+
+```bash
+export MEMBER_SOURCE_BASE_URL="https://configured-source.example"
+export MEMBER_SOURCE_PATH="/configured/member-endpoint"
+export MEMBER_CLAIMS_SOURCE_PATH="/configured/recent-claims-endpoint"
+export MEMBER_SOURCE_TOKEN="configured-token"
+python -m ingest_and_merge.ingest --tenant-id tenant-123
+```
+
+The client requests page 1, follows each `next_page` value until it is null,
+and validates page number, total-page count, and snapshot date across the
+sequence. The source notes specify 50 records per page. The client observes the
+documented three-requests-per-second limit
+and honors `Retry-After` on HTTP 429; temporary network failures and HTTP 5xx
+responses are retried.
+Pages are committed as they arrive, so a failed run can safely restart at page
+1; stable content IDs make already imported rows no-ops. The source host,
+endpoint path, and authorization token are not built into the application.
+The API client is exercised with mocked transport in tests; no live source is
+contacted.
+
+Each member file is one JSON page with `snapshot_date`, `page`, `page_size`,
+`total_pages`, `next_page`, and `data`. Each `data` item must contain the export
+fields `mbr_id`, `first_name`, `last_name`, `sex`, `birth_year`,
+`preferred_language`, `phone`, `care_manager`, `risk_tier`, `open_gaps`,
+`last_contact_at`, `last_contact_outcome`, `outreach_opt_out`, and
+`enrollment_status`. Nullable fields should be represented as JSON `null`;
+blank opt-out values are accepted as unknown. Pages can be passed in any order.
+The loader supports repeated ingestion and stores one record per distinct
+tenant/member/snapshot content. Recent claims from a `{ "data": [...] }` response can also be imported from a
+JSON file with `--claims-file recent_claims.json`, or fetched from the
+explicitly configured `MEMBER_CLAIMS_SOURCE_PATH`. The service joins claims by
+`mbr_id` only; it retains `code`, dates, and informational `note` without
+interpreting code meanings.
+
+## API
+
+- `GET /healthz` is a liveness check; `GET /readyz` checks database readiness.
+- `GET /v1/tenants/{tenant_id}/members/{mbr_id}` looks up a member.
+- `GET /v1/tenants/{tenant_id}/members?care_manager=...&limit=100&offset=0`
+  searches members, optionally filtered by care manager.
+- `GET /v1/tenants/{tenant_id}/care-managers/{care_manager}/worklist` returns the
+  care manager's outreach worklist.
+- `POST /v1/tenants/{tenant_id}/outcomes` persists a local outcome using
+  `mbr_id`, `last_contact_at`, and `last_contact_outcome`; it accepts writes
+  only for a member in that tenant who is active and explicitly not opted out.
+  Repeating the same event is idempotent.
+- `GET /v1/tenants/{tenant_id}/admin/status` reports that tenant's aggregate
+  records, members, outcomes, ingestion time, rejected rows, and data-quality
+  issue count.
+
+All member, claim, outcome, search, worklist, status, and ingestion operations
+require a tenant ID. `member_snapshots` uses composite primary key
+`(tenant_id, event_id)`;
+`event_id` is a deterministic hash of the snapshot date and normalized record.
+The logical member identity is `(tenant_id, mbr_id)`, while multiple snapshot
+events are retained for event-time merging. Claims and local outcomes also use
+tenant-scoped keys and tenant-filtered queries. Claims are associated by
+`mbr_id` within the same tenant, returned newest-received first, and their
+codes/notes are preserved without assigning clinical meaning.
+
+The worklist includes only active members whose opt-out marker explicitly
+normalizes to not opted out. Blank opt-out markers are unknown and excluded;
+`yes`, `y`, `true`, and `1` mean opted out, while `no`, `n`, `false`, and `0`
+mean not opted out. Lookup redacts phone numbers for members who are opted out,
+have unknown opt-out status, or are not active. Search is tenant-scoped but
+includes all enrollment/opt-out statuses.
+
+## Merge and quality rules
+
+The export provides a profile `snapshot_date` and a separate
+`last_contact_at` event timestamp. Profile fields come from the latest snapshot
+date, while contact time/outcome come from the latest valid contact timestamp.
+All timestamps must include a timezone and are normalized to UTC. A contact
+later than its snapshot is retained and flagged as
+`contact_after_snapshot_date`; it does not change profile ordering. If two
+different records tie on snapshot or contact time, the lexicographically
+greatest stable SHA-256 content ID wins, independent of file arrival order.
+Exact repeated content is ignored.
+
+The metadata notes define `risk_tier` as stratification and `open_gaps` as gaps
+open as of the snapshot; codes are not interpreted by this service.
+`last_contact_at` is the latest logged outreach event and remains separate
+from profile versioning. The worklist includes only `active` members whose
+opt-out marker explicitly normalizes to not opted out. Blank markers are
+unknown and excluded; `yes`, `y`, `true`, and `1` mean opted out, while `no`,
+`n`, `false`, and `0` mean not opted out. `pending` and `deceased` members are
+excluded. Lookup/search redact phone numbers for opted-out, unknown, or
+non-active members.
+
+`risk_tier` must be 1–4. `open_gaps` is treated as a set of gap codes. Worklist
+order is an explicit demo default: higher risk tier first, then more open gaps,
+then oldest contact (null first), then member ID. Uncommon language codes are
+retained as provided; sex is never inferred from names. Malformed phone values
+are nulled and flagged as `invalid_phone` without rejecting otherwise valid
+rows; the demo phone check accepts 8–15 digits and flags the supplied 7-digit
+example. A contact after the snapshot is retained and flagged.
+
+The source notes do not define a local outcomes payload schema, so this demo
+uses the source's existing `mbr_id`, `last_contact_at`, and
+`last_contact_outcome` field names for its local outcome endpoint. Outcomes are
+stored separately under a deterministic content hash and included when
+selecting the latest contact event; they do not alter profile snapshot
+ordering. This local persistence does not call the source's unimplemented
+outcomes endpoint.
+
+## Privacy and deployment notes
+
+Ingestion logs contain only fixed event names and aggregate counts; they do not
+include tenant IDs, member IDs, names, phone numbers, row values, or file paths.
+Disable HTTP access logs (`--no-access-log`) because request paths contain
+tenant/member identifiers. The status route is aggregate-only.
+
+This is a test/demo service, not production PHI storage. It does not implement
+authentication/authorization, encryption-at-rest, retention controls, or a
+clinical policy engine. Do not expose it to untrusted networks or load
+production PHI. The five named source files were not present in the checkout or
+session Library; tests use synthetic/redacted values based on the provided
+schema and examples, and no data files are embedded in the repository.
+
+## Docker
+
+```bash
+docker build -t member-export-service .
+docker run --rm -p 8000:8000 \
+  -v "$PWD/data:/data" \
+  -e MEMBER_STORE_PATH=/data/members.sqlite3 \
+  member-export-service
+```
+
+Run tests with `pytest`.
