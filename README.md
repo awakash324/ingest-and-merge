@@ -303,6 +303,11 @@ metadata responses.
 
 ## Docker
 
+The image seeds the bundled synthetic pages for `tenant-demo` at startup. A
+marker under `/data` prevents repeated startup imports when that directory
+persists. On Render Free, `/data` is ephemeral, so a replacement container
+seeds the demo records again; user-created data is not durable there.
+
 ```bash
 docker build -t member-export-service .
 docker run --rm -p 8000:8000 \
@@ -327,30 +332,20 @@ random secrets through the dashboard or a secret manager. `TENANT_API_KEYS`
 must be a JSON object mapping each allowed tenant ID to its unique key. Never
 commit the values to the repository.
 
-The image contains synthetic fixtures but does not ingest them automatically.
-After the first deploy, open the service shell and run this one-time, repeatable
-seed command:
-
-```bash
-python -m ingest_and_merge.ingest \
-  --tenant-id tenant-demo \
-  --claims-file examples/synthetic/recent_claims.json \
-  examples/synthetic/members_page_1.json \
-  examples/synthetic/members_page_2.json \
-  examples/synthetic/members_page_3.json
-```
-
-The command writes to `/data/members.sqlite3`; re-running it is idempotent.
-Use the service's HTTPS URL and the `tenant-demo` Bearer key to test API
-endpoints. `/healthz` and `/readyz` are public; tenant routes require the
-matching tenant key, while `/metrics` requires `ADMIN_API_KEY`.
+The container automatically seeds the bundled synthetic fixtures for
+`tenant-demo` on startup, writing to `/data/members.sqlite3`. The marker on
+`/data` avoids recording another import batch on restarts when the filesystem
+persists. Render Free has ephemeral storage, so a new container gets a fresh
+database and reseeds the sample data; changes made through the API do not
+survive replacement. Use the service's HTTPS URL and the `tenant-demo` Bearer
+key to test API endpoints. `/healthz` and `/readyz` are public; tenant routes
+require the matching tenant key, while `/metrics` requires `ADMIN_API_KEY`.
 
 For other hosted platforms, use the repository's Dockerfile, honor the
 platform's assigned `PORT`, mount persistent storage at `/data`, and set
 `MEMBER_STORE_PATH=/data/members.sqlite3`. Configure `/readyz` as the health
 check path and provide `TENANT_API_KEYS` and `ADMIN_API_KEY` through the
-platform's secret manager. Run the importer from the deployed service's
-environment to seed its database; running it on a development machine seeds a
-different local database.
+platform's secret manager. The bundled demo fixtures are seeded automatically;
+do not use this startup seed for production member data.
 
 Run tests with `pytest`.
