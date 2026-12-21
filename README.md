@@ -19,9 +19,10 @@ authentication.
 - Tenant access is selected by the `tenant_id` path and authorized by that
   tenant's unique static Bearer API key. The API does not provide user
   identities; keys are configured by the operator.
-- SQLite persistence depends on mounting a persistent volume. Imports are
-  initiated by the operator; deployment does not automatically load or refresh
-  source data.
+- SQLite persistence depends on mounting a persistent volume. The Docker image
+  seeds bundled synthetic fixtures at startup; local `uvicorn` runs require a
+  manual import. Neither workflow automatically loads or refreshes live source
+  data.
 
 ## Cut List
 
@@ -160,6 +161,35 @@ export ADMIN_API_KEY='paste-a-different-generated-admin-key-here'
 export TENANT_API_KEYS="{\"tenant-demo\":\"$TENANT_DEMO_API_KEY\"}"
 ```
 
+### Test with authentication
+
+The `TENANT_API_KEYS` setting is a JSON object used by the service, not the
+value to paste into Swagger. For example, the mapping
+`{"tenant-demo":"<tenant-key>"}` configures the raw `<tenant-key>` for
+`tenant-demo`. Keep that raw tenant key available in a password manager or
+share it with testers through a secure channel; never put it in this README,
+an issue, or a pull request.
+
+Open Swagger at `http://localhost:8000/docs` for a local service or
+`https://<your-render-service>.onrender.com/docs` for Render. Click
+**Authorize** and enter only the raw tenant key mapped to `tenant-demo`—do not
+include the JSON object or a `Bearer ` prefix. Then use `tenant-demo` for the
+`tenant_id` path parameter. The tenant key authorizes lookup, search, worklist,
+outcome, and tenant admin/status routes. `ADMIN_API_KEY` is a separate key
+used only for `/metrics`; testers do not need it for tenant API testing.
+
+For example, tenant status is a `GET` with no request body:
+
+```text
+GET /v1/tenants/tenant-demo/admin/status
+```
+
+Member lookup is a `POST` with this JSON body:
+
+```json
+{"mbr_id":"SYN-M-165703"}
+```
+
 Every tenant data endpoint requires a Bearer token mapped to the `tenant_id`
 in its path; a tenant key cannot authorize requests for another tenant.
 Missing or invalid credentials are rejected. If key configuration is absent,
@@ -167,31 +197,38 @@ protected endpoints fail closed with HTTP 503. `/healthz` and `/readyz` remain
 public and return only minimal health state. Member IDs and care-manager
 filters go in JSON request bodies, never in URLs.
 
+Set the base URL for the environment being tested:
+
+```bash
+export API_BASE_URL='http://localhost:8000'
+# For Render, use https://<your-render-service>.onrender.com instead.
+```
+
 ```bash
 # Look up one member
-curl -X POST http://localhost:8000/v1/tenants/tenant-demo/members/lookup \
+curl -X POST "$API_BASE_URL/v1/tenants/tenant-demo/members/lookup" \
   -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
   -H 'Content-Type: application/json' \
-  -d '{"mbr_id":"SYN-M-447152"}'
+  -d '{"mbr_id":"SYN-M-165703"}'
 
 # Search for members assigned to a care manager
-curl -X POST http://localhost:8000/v1/tenants/tenant-demo/members/search \
+curl -X POST "$API_BASE_URL/v1/tenants/tenant-demo/members/search" \
   -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"care_manager":"CM-A","limit":100,"offset":0}'
 
 # Get the prioritized worklist for a care manager
-curl -X POST http://localhost:8000/v1/tenants/tenant-demo/worklists/care-manager \
+curl -X POST "$API_BASE_URL/v1/tenants/tenant-demo/worklists/care-manager" \
   -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"care_manager":"CM-A"}'
 
 # Read tenant-specific ingestion status
-curl http://localhost:8000/v1/tenants/tenant-demo/admin/status \
+curl "$API_BASE_URL/v1/tenants/tenant-demo/admin/status" \
   -H "Authorization: Bearer $TENANT_DEMO_API_KEY"
 
 # Scrape aggregate service metrics
-curl http://localhost:8000/metrics \
+curl "$API_BASE_URL/metrics" \
   -H "Authorization: Bearer $ADMIN_API_KEY"
 ```
 
