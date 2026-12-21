@@ -20,11 +20,18 @@ class SafeJsonFormatter(logging.Formatter):
                     "member_claims_ingest_completed",
                     "member_export_ingest_failed",
                     "member_outcome_stored",
+                    "sms_export_completed",
                 }
                 else "service_event"
             ),
         }
-        for key in ("rows_seen", "rows_inserted", "rows_rejected", "pages_processed"):
+        for key in (
+            "rows_seen",
+            "rows_inserted",
+            "rows_rejected",
+            "pages_processed",
+            "rows_exported",
+        ):
             value = getattr(record, key, None)
             if isinstance(value, int):
                 entry[key] = value

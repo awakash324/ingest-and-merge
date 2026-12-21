@@ -9,6 +9,7 @@ from typing import Any, Iterable, Iterator
 
 from ingest_and_merge.normalization import (
     PAGE_FIELDS,
+    PHONE_PATTERN,
     _iso_date,
     _iso_datetime,
     _normalize_row,
@@ -1109,6 +1110,28 @@ class MemberStore:
         ]
         members.sort(key=lambda member: member["mbr_id"])
         return [self._redact_phone(member) for member in members[offset : offset + limit]]
+
+    def sms_export(self, tenant_id: str) -> list[dict[str, str]]:
+        exported: list[dict[str, str]] = []
+        for member in self._members(tenant_id):
+            if (
+                member["outreach_opt_out"] != "not_opted_out"
+                or member["enrollment_status"] not in {"active", "pending"}
+            ):
+                continue
+            phone = member["phone"]
+            if not isinstance(phone, str) or PHONE_PATTERN.fullmatch(phone) is None:
+                continue
+            digits = "".join(character for character in phone if character.isdigit())
+            if len(digits) != 10 or not digits.isascii() or not digits.strip("0"):
+                continue
+            exported.append(
+                {
+                    "phone_e164": f"+1{digits}",
+                    "preferred_language": member["preferred_language"] or "",
+                }
+            )
+        return exported
 
     def worklist(self, tenant_id: str, care_manager: str) -> list[dict[str, Any]]:
         with self._connect() as connection:

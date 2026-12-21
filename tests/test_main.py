@@ -1,5 +1,7 @@
+import csv
 import json
 import logging
+from io import StringIO
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -53,7 +55,7 @@ def member(
     phone: str | None = None,
     contact_at: str | None = None,
     contact_outcome: str | None = None,
-    language: str = "ht",
+    language: str | None = "ht",
 ) -> dict[str, Any]:
     return {
         "mbr_id": mbr_id,
@@ -399,6 +401,88 @@ def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path)
         == 0
     )
     assert "first_name" not in status.json()
+
+
+def test_sms_export_is_minimal_consent_and_status_gated(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    store = MemberStore(tmp_path / "members.sqlite3")
+    page = write_page(
+        tmp_path / "sms-export.json",
+        [
+            member("SYN-M-100001", phone="(909) 555-0101", language=None),
+            member(
+                "SYN-M-100002",
+                phone="5550100102",
+                status="pending",
+                language="Spanish",
+            ),
+            member("SYN-M-100003", phone="5550100103", status="deceased"),
+            member("SYN-M-100004", phone="5550100104", opt_out="y"),
+            member("SYN-M-100005", phone="5550100105", opt_out=""),
+            member("SYN-M-100006", phone="123"),
+            member("SYN-M-100007", phone=None),
+            member("SYN-M-100008", phone="5550100108", status="unknown"),
+            member("SYN-M-100009", phone="5550100109", opt_out="yes"),
+        ],
+    )
+    store.ingest_files("tenant-a", [page])
+    assert (
+        store.get_member("tenant-a", "SYN-M-100004")["outreach_opt_out"]
+        == "opted_out"
+    )
+    assert (
+        store.get_member("tenant-a", "SYN-M-100009")["outreach_opt_out"]
+        == "opted_out"
+    )
+    client = authenticated_client(store)
+    audit_events: list[tuple[str, dict[str, int]]] = []
+
+    def record_audit(event: str, *, extra: dict[str, int]) -> None:
+        audit_events.append((event, extra))
+
+    monkeypatch.setattr(
+        "ingest_and_merge.routers.exports.logger.info",
+        record_audit,
+    )
+
+    response = client.get("/v1/tenants/tenant-a/exports/sms.csv")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="sms-export.csv"'
+    )
+    parsed = list(csv.DictReader(StringIO(response.text)))
+    assert list(parsed[0]) == ["phone_e164", "preferred_language"]
+    assert parsed == [
+        {"phone_e164": "+19095550101", "preferred_language": ""},
+        {"phone_e164": "+15550100102", "preferred_language": "Spanish"},
+    ]
+    assert all(
+        value not in response.text
+        for value in ("SYN-M-", "first_name", "care_manager", "recent_claims")
+    )
+    assert audit_events == [("sms_export_completed", {"rows_exported": 2})]
+
+
+def test_sms_export_requires_matching_tenant_key(tmp_path: Path) -> None:
+    app = create_app(
+        MemberStore(tmp_path / "members.sqlite3"),
+        tenant_api_keys={
+            "tenant-a": TEST_TENANT_API_KEYS["tenant-a"],
+            "tenant-b": TEST_TENANT_API_KEYS["tenant-b"],
+        },
+        admin_api_key=TEST_ADMIN_API_KEY,
+    )
+    client = TestClient(app)
+    tenant_a_client = TestClient(app, headers=api_headers("tenant-a"))
+
+    assert client.get("/v1/tenants/tenant-a/exports/sms.csv").status_code == 401
+    assert (
+        tenant_a_client.get("/v1/tenants/tenant-b/exports/sms.csv").status_code
+        == 401
+    )
 
 
 def test_recent_claims_are_tenant_scoped_idempotent_and_code_agnostic(tmp_path: Path) -> None:
@@ -793,6 +877,7 @@ def test_safe_log_formatter_drops_message_arguments_and_unapproved_fields() -> N
     record.tenant_id = "synthetic-tenant"
     record.phone = "5550100"
     record.rows_seen = 3
+    record.rows_exported = 2
 
     formatted = SafeJsonFormatter().format(record)
 
@@ -801,6 +886,25 @@ def test_safe_log_formatter_drops_message_arguments_and_unapproved_fields() -> N
     assert "5550100" not in formatted
     assert '"event":"service_event"' in formatted
     assert '"rows_seen":3' in formatted
+    assert '"rows_exported":2' in formatted
+
+    audit_record = logging.LogRecord(
+        "ingest_and_merge",
+        logging.INFO,
+        __file__,
+        1,
+        "sms_export_completed",
+        (),
+        None,
+    )
+    audit_record.rows_exported = 2
+    audit_record.tenant_id = "synthetic-tenant"
+    audit_record.phone = "5550100"
+    audit = json.loads(SafeJsonFormatter().format(audit_record))
+
+    assert audit["event"] == "sms_export_completed"
+    assert audit["rows_exported"] == 2
+    assert set(audit) == {"timestamp", "level", "event", "rows_exported"}
 
 
 def test_missing_optional_member_fields_normalize_safely(tmp_path: Path) -> None:

@@ -125,6 +125,8 @@ interpreting code meanings.
 - `POST /v1/tenants/{tenant_id}/members/search` searches members; send
   `care_manager`, `limit`, and `offset` in the JSON body. Requires that
   tenant's Bearer token.
+- `GET /v1/tenants/{tenant_id}/exports/sms.csv` downloads the minimal SMS CSV
+  contract; requires that tenant's Bearer token.
 - `POST /v1/tenants/{tenant_id}/worklists/care-manager` returns the care
   manager's worklist; send `care_manager` in the JSON body. Requires that
   tenant's Bearer token.
@@ -196,6 +198,46 @@ Missing or invalid credentials are rejected. If key configuration is absent,
 protected endpoints fail closed with HTTP 503. `/healthz` and `/readyz` remain
 public and return only minimal health state. Member IDs and care-manager
 filters go in JSON request bodies, never in URLs.
+
+### Client-neutral SMS export
+
+The authenticated `GET /v1/tenants/{tenant_id}/exports/sms.csv` endpoint returns
+the same client-neutral contract to any authorized consumer: only `phone_e164`
+and `preferred_language`. It includes
+members whose enrollment status is `active` or `pending`, whose available
+`outreach_opt_out` value is exactly `not_opted_out`, and whose phone passes the
+service's ten-digit US phone validation. Phones are formatted as `+1` E.164
+numbers. Preferred-language values are preserved (including Spanish); missing
+language values are blank. Member IDs, names, demographics, enrollment and
+consent fields, care-management details, risk and care-gap data, claims, and
+outcomes are omitted.
+
+No client-specific route or credentials are required: every consumer uses this
+same contract and authenticates with the existing tenant-scoped Bearer key.
+That key also authorizes broader tenant endpoints, so provide it only to
+authorized operators through the approved secure process. `not_opted_out` is
+the only consent-related signal currently available in the source data; it
+does **not** establish affirmative SMS consent. Unknown or opted-out consent,
+deceased or unknown enrollment status, and missing or invalid phone numbers
+are excluded. Hannah Varga's compliance review must confirm the consent policy
+before production outreach. The export request emits a structured audit event
+containing only its timestamp and exported row count, with no tenant or member
+data.
+
+Download and inspect the CSV locally; this example does not send data to a
+consumer:
+
+```bash
+curl "$API_BASE_URL/v1/tenants/tenant-demo/exports/sms.csv" \
+  -H "Authorization: Bearer $TENANT_DEMO_API_KEY" \
+  -o sms-export.csv
+```
+
+The Docker/Render deployment seeds bundled synthetic records once on its
+persistent disk and does not automatically fetch live data. The endpoint is
+available after the new application version is deployed; a code change does
+not itself redeploy or update the service. Synthetic fixtures are for local
+testing only, not production outreach.
 
 Set the base URL for the environment being tested:
 
