@@ -418,14 +418,23 @@ def test_sms_export_is_minimal_consent_and_status_gated(
                 language="Spanish",
             ),
             member("SYN-M-100003", phone="5550100103", status="deceased"),
-            member("SYN-M-100004", phone="5550100104", opt_out="Y"),
+            member("SYN-M-100004", phone="5550100104", opt_out="y"),
             member("SYN-M-100005", phone="5550100105", opt_out=""),
             member("SYN-M-100006", phone="123"),
             member("SYN-M-100007", phone=None),
             member("SYN-M-100008", phone="5550100108", status="unknown"),
+            member("SYN-M-100009", phone="5550100109", opt_out="yes"),
         ],
     )
     store.ingest_files("tenant-a", [page])
+    assert (
+        store.get_member("tenant-a", "SYN-M-100004")["outreach_opt_out"]
+        == "opted_out"
+    )
+    assert (
+        store.get_member("tenant-a", "SYN-M-100009")["outreach_opt_out"]
+        == "opted_out"
+    )
     client = authenticated_client(store)
     audit_events: list[tuple[str, dict[str, int]]] = []
 
