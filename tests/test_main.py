@@ -403,7 +403,7 @@ def test_member_search_worklist_and_status_api_are_tenant_scoped(tmp_path: Path)
     assert "first_name" not in status.json()
 
 
-def test_quillon_sms_export_is_minimal_consent_and_status_gated(
+def test_sms_export_is_minimal_consent_and_status_gated(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
     store = MemberStore(tmp_path / "members.sqlite3")
@@ -437,12 +437,12 @@ def test_quillon_sms_export_is_minimal_consent_and_status_gated(
         record_audit,
     )
 
-    response = client.get("/v1/tenants/tenant-a/exports/quillon/sms.csv")
+    response = client.get("/v1/tenants/tenant-a/exports/sms.csv")
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     assert response.headers["content-disposition"] == (
-        'attachment; filename="quillon-sms.csv"'
+        'attachment; filename="sms-export.csv"'
     )
     parsed = list(csv.DictReader(StringIO(response.text)))
     assert list(parsed[0]) == ["phone_e164", "preferred_language"]
@@ -454,10 +454,10 @@ def test_quillon_sms_export_is_minimal_consent_and_status_gated(
         value not in response.text
         for value in ("SYN-M-", "first_name", "care_manager", "recent_claims")
     )
-    assert audit_events == [("quillon_sms_export_completed", {"rows_exported": 2})]
+    assert audit_events == [("sms_export_completed", {"rows_exported": 2})]
 
 
-def test_quillon_sms_export_requires_matching_tenant_key(tmp_path: Path) -> None:
+def test_sms_export_requires_matching_tenant_key(tmp_path: Path) -> None:
     app = create_app(
         MemberStore(tmp_path / "members.sqlite3"),
         tenant_api_keys={
@@ -469,9 +469,9 @@ def test_quillon_sms_export_requires_matching_tenant_key(tmp_path: Path) -> None
     client = TestClient(app)
     tenant_a_client = TestClient(app, headers=api_headers("tenant-a"))
 
-    assert client.get("/v1/tenants/tenant-a/exports/quillon/sms.csv").status_code == 401
+    assert client.get("/v1/tenants/tenant-a/exports/sms.csv").status_code == 401
     assert (
-        tenant_a_client.get("/v1/tenants/tenant-b/exports/quillon/sms.csv").status_code
+        tenant_a_client.get("/v1/tenants/tenant-b/exports/sms.csv").status_code
         == 401
     )
 
@@ -884,7 +884,7 @@ def test_safe_log_formatter_drops_message_arguments_and_unapproved_fields() -> N
         logging.INFO,
         __file__,
         1,
-        "quillon_sms_export_completed",
+        "sms_export_completed",
         (),
         None,
     )
@@ -893,7 +893,7 @@ def test_safe_log_formatter_drops_message_arguments_and_unapproved_fields() -> N
     audit_record.phone = "5550100"
     audit = json.loads(SafeJsonFormatter().format(audit_record))
 
-    assert audit["event"] == "quillon_sms_export_completed"
+    assert audit["event"] == "sms_export_completed"
     assert audit["rows_exported"] == 2
     assert set(audit) == {"timestamp", "level", "event", "rows_exported"}
 

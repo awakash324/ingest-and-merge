@@ -16,12 +16,12 @@ router = APIRouter(
 )
 
 
-@router.get("/quillon/sms.csv")
-def export_quillon_sms(
+@router.get("/sms.csv")
+def export_sms(
     tenant_id: str,
     store: MemberStore = Depends(get_store),
 ) -> Response:
-    rows = store.quillon_sms_export(tenant_id)
+    rows = store.sms_export(tenant_id)
     output = StringIO(newline="")
     writer = csv.DictWriter(
         output,
@@ -31,11 +31,11 @@ def export_quillon_sms(
     writer.writeheader()
     writer.writerows(rows)
     logger.info(
-        "quillon_sms_export_completed",
+        "sms_export_completed",
         extra={"rows_exported": len(rows)},
     )
     return Response(
         content=output.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="quillon-sms.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="sms-export.csv"'},
     )

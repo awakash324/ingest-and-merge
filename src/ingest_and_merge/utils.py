@@ -20,7 +20,7 @@ class SafeJsonFormatter(logging.Formatter):
                     "member_claims_ingest_completed",
                     "member_export_ingest_failed",
                     "member_outcome_stored",
-                    "quillon_sms_export_completed",
+                    "sms_export_completed",
                 }
                 else "service_event"
             ),

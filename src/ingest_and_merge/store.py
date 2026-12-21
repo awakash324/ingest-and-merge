@@ -1111,7 +1111,7 @@ class MemberStore:
         members.sort(key=lambda member: member["mbr_id"])
         return [self._redact_phone(member) for member in members[offset : offset + limit]]
 
-    def quillon_sms_export(self, tenant_id: str) -> list[dict[str, str]]:
+    def sms_export(self, tenant_id: str) -> list[dict[str, str]]:
         exported: list[dict[str, str]] = []
         for member in self._members(tenant_id):
             if (
