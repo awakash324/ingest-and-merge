@@ -10,6 +10,7 @@ from ingest_and_merge.auth import (
 )
 from ingest_and_merge.routers import (
     admin_router,
+    exports_router,
     health_router,
     members_router,
     metrics_router,
@@ -46,6 +47,7 @@ def create_app(
 
     for router in (
         health_router,
+        exports_router,
         members_router,
         metrics_router,
         worklists_router,
